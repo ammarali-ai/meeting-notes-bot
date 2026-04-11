@@ -1,0 +1,86 @@
+{
+  "name": "Meeting Notes — Scheduled Digest",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "cronExpression", "expression": "0 8 * * *" }]
+        }
+      },
+      "id": "1",
+      "name": "Daily 08:00 Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "sheetId": "={{$env.GOOGLE_SHEETS_ID}}",
+        "range": "MeetingLog!A:N"
+      },
+      "id": "2",
+      "name": "Read Meeting Log",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [460, 300],
+      "credentials": {
+        "googleSheetsOAuth2Api": { "id": "sheets", "name": "Google Sheets OAuth" }
+      }
+    },
+    {
+      "parameters": {
+        "functionCode": "const rows = $json.values || [];\nconst cutoff = Date.now() - 7*24*60*60*1000;\nconst recent = rows.slice(1).filter(r => new Date(r[0]).getTime() >= cutoff);\nreturn [{ json: { notes: recent, count: recent.length } }];"
+      },
+      "id": "3",
+      "name": "Filter Last 7 Days",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "url": "=https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-pro-latest:generateContent?key={{$env.GEMINI_API_KEY}}",
+        "method": "POST",
+        "sendBody": true,
+        "bodyContentType": "json",
+        "jsonBody": "={\n  \"contents\":[{\"parts\":[{\"text\":\"Produce a weekly digest JSON from these meeting logs:\\n\" + JSON.stringify($json.notes)}]}],\n  \"generationConfig\":{\"temperature\":0.2,\"responseMimeType\":\"application/json\"}\n}"
+      },
+      "id": "4",
+      "name": "Call Gemini Digest",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "url": "=https://discord.com/api/v10/channels/{{$env.DIGEST_CHANNEL_ID}}/messages",
+        "method": "POST",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bot {{$env.DISCORD_BOT_TOKEN}}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "bodyContentType": "json",
+        "jsonBody": "={ \"content\": \"🗞 **Weekly Digest**\\n\" + ($json.candidates?.[0]?.content?.parts?.[0]?.text || 'No digest generated.') }"
+      },
+      "id": "5",
+      "name": "Post Digest",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1120, 300]
+    }
+  ],
+  "connections": {
+    "Daily 08:00 Trigger": { "main": [[{ "node": "Read Meeting Log", "type": "main", "index": 0 }]] },
+    "Read Meeting Log": { "main": [[{ "node": "Filter Last 7 Days", "type": "main", "index": 0 }]] },
+    "Filter Last 7 Days": { "main": [[{ "node": "Call Gemini Digest", "type": "main", "index": 0 }]] },
+    "Call Gemini Digest": { "main": [[{ "node": "Post Digest", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "tags": ["digest", "scheduled"]
+}

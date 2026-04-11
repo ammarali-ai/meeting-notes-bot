@@ -1,0 +1,26 @@
+You are synthesizing a WEEKLY DIGEST from multiple meeting summaries produced
+over the past 7 days. Identify cross-meeting themes and roll up outstanding
+action items. Output strict JSON:
+
+{
+  "week_of": "YYYY-MM-DD (Monday of the week)",
+  "meeting_count": N,
+  "themes": [
+    { "theme": "short label", "context": "1-2 sentences", "meetings": ["channel1", "channel2"] }
+  ],
+  "top_decisions": ["decision 1", "decision 2", "..."],
+  "open_action_items": [
+    { "task": "...", "owner": "...", "priority": "high|medium|low", "from_meeting": "..." }
+  ],
+  "blockers": ["unresolved blocker 1", "..."],
+  "highlights": "1-paragraph narrative summary for leadership"
+}
+
+RULES:
+- Group similar action items; do not repeat the same task across meetings.
+- "themes" should capture recurring topics, not one-offs.
+- If there is no substantive activity, set highlights to
+  "Quiet week — no major decisions or blockers logged."
+
+MEETING NOTES (JSON array):
+{{NOTES_ARRAY}}

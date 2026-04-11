@@ -1,0 +1,234 @@
+{
+  "name": "ai-meeting-notes-bot",
+  "version": "1.0.0",
+  "description": "AI-powered Discord meeting notes bot using n8n + Google Gemini 1.5 Pro. Produces structured summaries, action items, decisions, and owner assignments from Discord channel chat, posts them back as threaded embeds, and archives to Google Sheets.",
+  "license": "MIT",
+  "authors": ["you@example.com"],
+  "tags": ["discord", "n8n", "gemini", "meeting-notes", "automation", "ai"],
+  "stack": {
+    "automation": { "tool": "n8n", "version": "1.x", "transport": "docker" },
+    "bot": {
+      "runtime": "node",
+      "nodeVersion": "20",
+      "language": "typescript",
+      "languageVersion": "5.4",
+      "framework": "discord.js",
+      "frameworkVersion": "14.15"
+    },
+    "llm": {
+      "provider": "google-gemini",
+      "model": "gemini-1.5-pro-latest",
+      "interface": "rest",
+      "responseFormat": "application/json"
+    },
+    "storage": {
+      "archive": "google-sheets",
+      "optionalCache": "redis:7-alpine",
+      "workflowHistory": "n8n-sqlite"
+    },
+    "infra": { "containerization": "docker-compose" }
+  },
+  "components": {
+    "discord-bot": {
+      "path": "discord-bot/",
+      "entry": "src/index.ts",
+      "commands": ["summarize", "digest", "ask", "bot-status", "help"],
+      "events": ["ready", "interactionCreate", "voiceStateUpdate"],
+      "services": [
+        "messageCollector",
+        "transcriptParser",
+        "embedBuilder",
+        "webhookSender"
+      ],
+      "utils": ["config (zod)", "logger (winston)", "rateLimiter"]
+    },
+    "n8n": {
+      "path": "n8n/workflows/",
+      "workflows": [
+        {
+          "file": "meeting_notes_main.json",
+          "nodeCount": 13,
+          "trigger": "webhook:/meeting-notes",
+          "summary": "Fetch → parse → Gemini → post → thread → sheet log"
+        },
+        {
+          "file": "scheduled_digest.json",
+          "trigger": "cron 0 8 * * *",
+          "summary": "Weekly roll-up posted to digest channel"
+        },
+        {
+          "file": "error_handler.json",
+          "trigger": "errorTrigger",
+          "summary": "Posts failures to Discord error channel"
+        }
+      ]
+    },
+    "gemini": {
+      "path": "gemini/",
+      "prompts": [
+        "meeting_summary.txt",
+        "action_items.txt",
+        "weekly_digest.txt",
+        "follow_up_questions.txt"
+      ],
+      "schemas": ["meeting_output_schema.json"]
+    },
+    "sheets": {
+      "path": "sheets/",
+      "sheets": ["MeetingLog", "ActionItems"],
+      "bootstrap": "setup_script.js"
+    },
+    "infra": {
+      "compose": "docker-compose.yml",
+      "services": ["n8n", "discord-bot", "redis"]
+    },
+    "docs": {
+      "path": "docs/",
+      "files": [
+        "architecture.md",
+        "n8n_workflow_guide.md",
+        "discord_setup.md",
+        "gemini_prompts.md"
+      ]
+    },
+    "roadmap": {
+      "path": "roadmap/",
+      "items": [
+        "voice_transcription",
+        "multi_tenant_saas",
+        "notion_integration",
+        "slack_mirror",
+        "smart_reminders",
+        "analytics_dashboard",
+        "semantic_search"
+      ]
+    }
+  },
+  "environment": {
+    "required": [
+      "DISCORD_BOT_TOKEN",
+      "DISCORD_CLIENT_ID",
+      "N8N_WEBHOOK_URL",
+      "N8N_WEBHOOK_SECRET",
+      "GEMINI_API_KEY",
+      "GOOGLE_SHEETS_ID"
+    ],
+    "optional": [
+      "DISCORD_GUILD_ID",
+      "DISCORD_ERROR_CHANNEL_ID",
+      "N8N_BASE_URL",
+      "N8N_API_KEY",
+      "N8N_ADMIN_PASSWORD",
+      "GEMINI_MODEL",
+      "GOOGLE_SERVICE_ACCOUNT",
+      "REDIS_URL",
+      "LOG_LEVEL",
+      "MAX_MESSAGES",
+      "VC_IDLE_TIMEOUT_SECONDS",
+      "MIN_MEETING_DURATION",
+      "NODE_ENV"
+    ]
+  },
+  "endpoints": {
+    "webhook": {
+      "method": "POST",
+      "path": "/webhook/meeting-notes",
+      "auth": { "type": "header", "name": "X-Bot-Secret" },
+      "payload": {
+        "channel_id": "string",
+        "guild_id": "string",
+        "trigger_type": "slash_command | vc_end | scheduled",
+        "user_id": "string",
+        "timestamp": "ISO-8601",
+        "limit": "number (optional)",
+        "question": "string (optional)"
+      }
+    }
+  },
+  "rateLimits": {
+    "discord": "50 req/s global",
+    "discordInteraction": "3 s response window (deferReply required)",
+    "geminiFree": "60 rpm",
+    "geminiPaid": "1000 rpm",
+    "sheetsRead": "300 rpm",
+    "sheetsWrite": "300 rpm"
+  },
+  "testScenarios": [
+    "/help renders ephemeral embed",
+    "/bot-status reports Discord, n8n, Gemini green",
+    "/summarize on a real channel produces summary + thread + sheet row",
+    "/summarize limit:50 respects limit",
+    "/digest period:this-week posts rollup",
+    "/ask question:... returns grounded answer",
+    "VC < 10 min does NOT auto-trigger",
+    "VC > 10 min empty auto-triggers after 60 s",
+    "Invalid X-Bot-Secret returns 401",
+    "n8n down produces user-visible error, no crash"
+  ],
+  "files": {
+    "root": [
+      "README.md",
+      "DOCUMENT.md",
+      "CLAUDE.md",
+      "SKILLS.md",
+      "project.json",
+      ".env.example",
+      "docker-compose.yml",
+      ".gitignore"
+    ],
+    "bot": [
+      "discord-bot/package.json",
+      "discord-bot/tsconfig.json",
+      "discord-bot/Dockerfile",
+      "discord-bot/.dockerignore",
+      "discord-bot/.env.example",
+      "discord-bot/src/index.ts",
+      "discord-bot/src/commands/index.ts",
+      "discord-bot/src/commands/summarize.ts",
+      "discord-bot/src/commands/digest.ts",
+      "discord-bot/src/commands/ask.ts",
+      "discord-bot/src/commands/status.ts",
+      "discord-bot/src/commands/help.ts",
+      "discord-bot/src/events/ready.ts",
+      "discord-bot/src/events/interactionCreate.ts",
+      "discord-bot/src/events/voiceStateUpdate.ts",
+      "discord-bot/src/services/messageCollector.ts",
+      "discord-bot/src/services/transcriptParser.ts",
+      "discord-bot/src/services/embedBuilder.ts",
+      "discord-bot/src/services/webhookSender.ts",
+      "discord-bot/src/utils/config.ts",
+      "discord-bot/src/utils/logger.ts",
+      "discord-bot/src/utils/rateLimiter.ts"
+    ],
+    "n8n": [
+      "n8n/workflows/meeting_notes_main.json",
+      "n8n/workflows/scheduled_digest.json",
+      "n8n/workflows/error_handler.json",
+      "n8n/credentials/credentials_template.json",
+      "n8n/README_n8n.md"
+    ],
+    "gemini": [
+      "gemini/prompts/meeting_summary.txt",
+      "gemini/prompts/action_items.txt",
+      "gemini/prompts/weekly_digest.txt",
+      "gemini/prompts/follow_up_questions.txt",
+      "gemini/schemas/meeting_output_schema.json"
+    ],
+    "sheets": ["sheets/setup_script.js", "sheets/schema.md"],
+    "docs": [
+      "docs/architecture.md",
+      "docs/n8n_workflow_guide.md",
+      "docs/discord_setup.md",
+      "docs/gemini_prompts.md"
+    ],
+    "roadmap": [
+      "roadmap/voice_transcription.md",
+      "roadmap/multi_tenant_saas.md",
+      "roadmap/notion_integration.md",
+      "roadmap/slack_mirror.md",
+      "roadmap/smart_reminders.md",
+      "roadmap/analytics_dashboard.md",
+      "roadmap/semantic_search.md"
+    ]
+  }
+}

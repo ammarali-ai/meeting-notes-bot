@@ -1,0 +1,71 @@
+{
+  "type": "object",
+  "required": [
+    "summary",
+    "key_topics",
+    "action_items",
+    "decisions",
+    "open_questions",
+    "sentiment",
+    "participants",
+    "duration_estimate"
+  ],
+  "properties": {
+    "summary": {
+      "type": "string",
+      "description": "2-4 sentence executive summary of the meeting."
+    },
+    "key_topics": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "action_items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["task", "owner", "due_date", "priority"],
+        "properties": {
+          "task": { "type": "string" },
+          "owner": { "type": "string" },
+          "due_date": { "type": "string" },
+          "priority": {
+            "type": "string",
+            "enum": ["high", "medium", "low"]
+          }
+        }
+      }
+    },
+    "decisions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["decision"],
+        "properties": {
+          "decision": { "type": "string" },
+          "rationale": { "type": "string" },
+          "decided_by": { "type": "string" }
+        }
+      }
+    },
+    "open_questions": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "next_meeting": {
+      "type": "string",
+      "nullable": true
+    },
+    "sentiment": {
+      "type": "string",
+      "enum": ["productive", "mixed", "tense", "unclear"]
+    },
+    "participants": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "duration_estimate": {
+      "type": "string",
+      "description": "Human-readable duration, e.g. '34 minutes'."
+    }
+  }
+}
