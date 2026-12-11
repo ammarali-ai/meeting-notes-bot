@@ -17,8 +17,8 @@ run to Google Sheets, and a second workflow posts a daily digest.
 A first version was scaffolded in April 2026. A review on 11 December 2026 found that its n8n
 workflows could not run as written. They were rewritten for n8n 2.x, generated from the prompt files,
 and tested end to end in a real n8n 2.50.9 instance against mock Discord and Gemini servers. All
-**11 of 11** end-to-end checks and **10 of 10** unit tests pass. Live testing against the Discord and Gemini services and an evaluation of summary quality are
-planned as the next phase of work.
+**11 of 11** end-to-end checks and **10 of 10** unit tests pass. The system has not yet been run against the live Discord and Gemini services, so no summary-quality
+figure is claimed; live testing and a quality evaluation are planned as the next phase of work.
 
 # Introduction
 
@@ -203,8 +203,10 @@ The following are planned for the next phase:
 
 # Conclusion and next steps
 
-The rewritten system works end to end inside n8n, against mocks for the external services. The
-principal outcome of this work is a fully tested pipeline with a clearly documented scope.
+The first version's n8n workflows could not have run as written. The rewritten system works end to
+end inside n8n against simulated services. The principal outcome of this work is a pipeline tested end
+to end inside n8n against simulated Discord and Gemini services (Google Sheets steps not yet covered),
+with a clearly documented scope.
 
 Next steps:
 
@@ -255,5 +257,4 @@ AdlNexa's CTO assistant, did the following:
 - wrote this report.
 
 The author is responsible for the project. The author's own verification of the results is recorded
-by signing the declaration. Any academic or professional use of this report should include this
-statement and follow the relevant institution's policy on AI tools.
+by signing the declaration. This report must not be submitted to a university, journal or employer as the author's own unaided work; any such use must follow the institution's AI policy and include this statement.
