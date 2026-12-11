@@ -1,7 +1,7 @@
 {
   "name": "ai-meeting-notes-bot",
   "version": "1.0.0",
-  "description": "AI-powered Discord meeting notes bot using n8n + Google Gemini 1.5 Pro. Produces structured summaries, action items, decisions, and owner assignments from Discord channel chat, posts them back as threaded embeds, and archives to Google Sheets.",
+  "description": "AI-powered Discord meeting notes bot using n8n + Google Gemini. Produces structured summaries, action items, decisions, and owner assignments from Discord channel chat, posts them back as threaded embeds, and archives to Google Sheets.",
   "license": "MIT",
   "authors": ["you@example.com"],
   "tags": ["discord", "n8n", "gemini", "meeting-notes", "automation", "ai"],
@@ -17,7 +17,7 @@
     },
     "llm": {
       "provider": "google-gemini",
-      "model": "gemini-1.5-pro-latest",
+      "model": "gemini-3.5-flash-lite",
       "interface": "rest",
       "responseFormat": "application/json"
     },

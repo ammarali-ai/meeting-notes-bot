@@ -20,7 +20,7 @@ Master reference for every file and component in this repository.
 ## Executive summary
 
 The AI Meeting Notes Bot converts Discord chat transcripts into structured
-meeting notes using Google Gemini 1.5 Pro, orchestrated through self-hosted
+meeting notes using Google Gemini, orchestrated through self-hosted
 n8n. It supports manual (slash command) and automatic (voice-channel end)
 triggers, posts formatted embeds back to Discord, and archives everything
 to Google Sheets. Optional daily digest workflow and `/ask` Q&A provide a
@@ -36,7 +36,7 @@ longer-lived knowledge layer.
 | HTTP client | axios | 1.7 |
 | Env validation | zod | 3.23 |
 | Logging | winston | 3.13 |
-| LLM | Gemini 1.5 Pro | `gemini-1.5-pro-latest` |
+| LLM | Gemini | `gemini-3.5-flash-lite` |
 | Archive | Google Sheets | via n8n node |
 | Cache (optional) | Redis | 7-alpine |
 | Container | Docker + Compose | 24+ / 2.20+ |

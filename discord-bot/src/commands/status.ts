@@ -24,10 +24,10 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
   );
 
   const geminiCheck = await timed(() =>
-    axios.get(
-      `https://generativelanguage.googleapis.com/v1beta/models?key=${config.GEMINI_API_KEY}`,
-      { timeout: 5000 },
-    ),
+    axios.get('https://generativelanguage.googleapis.com/v1beta/models', {
+      headers: { 'x-goog-api-key': config.GEMINI_API_KEY },
+      timeout: 5000,
+    }),
   );
 
   const discordPing = interaction.client.ws.ping;

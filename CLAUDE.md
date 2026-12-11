@@ -19,7 +19,7 @@ into structured AI-generated meeting notes:
   prompts can be iterated without redeploying containers.
 - **Prompts live in `gemini/prompts/`.** If you edit one, also update the
   matching inline prompt in `n8n/workflows/meeting_notes_main.json` (Node 6
-  `Call Gemini 1.5 Pro`). Keep them in sync.
+  `Call Gemini`). Keep them in sync.
 - **Output schema is the contract.** `gemini/schemas/meeting_output_schema.json`
   is mirrored by the `MeetingNotes` TypeScript interface in
   `discord-bot/src/services/embedBuilder.ts`. Change both together.

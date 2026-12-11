@@ -80,7 +80,9 @@
     },
     {
       "parameters": {
-        "url": "=https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-pro-latest:generateContent?key={{$env.GEMINI_API_KEY}}",
+        "url": "=https://generativelanguage.googleapis.com/v1beta/models/{{$env.GEMINI_MODEL || 'gemini-3.5-flash-lite'}}:generateContent",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "x-goog-api-key", "value": "={{$env.GEMINI_API_KEY}}" }] },
         "method": "POST",
         "sendBody": true,
         "bodyContentType": "json",
@@ -90,7 +92,7 @@
         }
       },
       "id": "6",
-      "name": "Call Gemini 1.5 Pro",
+      "name": "Call Gemini",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4,
       "position": [1340, 260]
@@ -212,11 +214,11 @@
     "Parse Transcript": { "main": [[{ "node": "Chunk If Long", "type": "main", "index": 0 }]] },
     "Chunk If Long": {
       "main": [
-        [{ "node": "Call Gemini 1.5 Pro", "type": "main", "index": 0 }],
-        [{ "node": "Call Gemini 1.5 Pro", "type": "main", "index": 0 }]
+        [{ "node": "Call Gemini", "type": "main", "index": 0 }],
+        [{ "node": "Call Gemini", "type": "main", "index": 0 }]
       ]
     },
-    "Call Gemini 1.5 Pro": { "main": [[{ "node": "Parse Gemini Response", "type": "main", "index": 0 }]] },
+    "Call Gemini": { "main": [[{ "node": "Parse Gemini Response", "type": "main", "index": 0 }]] },
     "Parse Gemini Response": { "main": [[{ "node": "Build Discord Embed", "type": "main", "index": 0 }]] },
     "Build Discord Embed": { "main": [[{ "node": "Post Summary to Discord", "type": "main", "index": 0 }]] },
     "Post Summary to Discord": { "main": [[{ "node": "Create Thread", "type": "main", "index": 0 }]] },

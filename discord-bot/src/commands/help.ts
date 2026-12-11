@@ -8,7 +8,7 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
   const embed = new EmbedBuilder()
     .setTitle('🤖 Meeting Notes Bot — Help')
     .setColor(0x5865f2)
-    .setDescription('AI-powered meeting summaries for Discord, via n8n + Gemini 1.5 Pro.')
+    .setDescription('AI-powered meeting summaries for Discord, via n8n + Gemini.')
     .addFields(
       { name: '/summarize [channel] [limit]', value: 'Generate notes from recent messages.' },
       { name: '/digest [period]', value: 'Roll up notes across today / this-week / last-week.' },

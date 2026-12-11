@@ -17,7 +17,7 @@
        │       ▼                               ▼                     ▼
        │  ┌─────────┐                   ┌────────────┐        ┌──────────────┐
        │  │ Discord │ ◀── fetch msgs ── │  Gemini    │        │ Google Sheets│
-       │  │  API    │                   │ 1.5 Pro    │        │  (archive)   │
+       │  │  API    │                   │ Flash-Lite │        │  (archive)   │
        │  └─────────┘                   └────────────┘        └──────────────┘
        │
        └───────── summary embed + thread markdown ◀──────────── n8n posts back

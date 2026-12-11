@@ -9,7 +9,7 @@ Node-by-node reference for `n8n/workflows/meeting_notes_main.json`.
 | 3 | Fetch Discord Messages | httpRequest | Paginated GET of channel history |
 | 4 | Parse Transcript | function | Filters bots, formats `[HH:MM] Speaker: text` |
 | 5 | Chunk If Long | if | Splits transcripts > 25 000 chars |
-| 6 | Call Gemini 1.5 Pro | httpRequest | `generateContent` with JSON response schema |
+| 6 | Call Gemini | httpRequest | `generateContent` with JSON response schema |
 | 7 | Parse Gemini Response | function | JSON.parse with safe fallback |
 | 8 | Build Discord Embed | function | Produces embed payload |
 | 9 | Post Summary to Discord | httpRequest | POST message to channel |
@@ -20,7 +20,7 @@ Node-by-node reference for `n8n/workflows/meeting_notes_main.json`.
 
 ## Editing the Gemini prompt
 
-The prompt text is concatenated inline in **Node 6 (Call Gemini 1.5 Pro)**,
+The prompt text is concatenated inline in **Node 6 (Call Gemini)**,
 inside the `jsonBody` field. For longer prompts, copy the content of
 `gemini/prompts/meeting_summary.txt` and paste into the node body —
 remember to JSON-escape newlines (`\n`) and quotes.

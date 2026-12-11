@@ -8,7 +8,7 @@ What the Meeting Notes Bot can and can't do today, grouped by skill area.
 - **Trigger:** `/summarize [channel] [limit]`
 - **Input:** Up to 500 recent messages in a text channel
 - **Output:** Structured JSON → Discord embed + threaded markdown
-- **AI:** Gemini 1.5 Pro with `responseMimeType: application/json`
+- **AI:** Gemini with `responseMimeType: application/json`
 - **Fields:** summary, key_topics, action_items, decisions, open_questions,
   next_meeting, sentiment, participants, duration_estimate
 

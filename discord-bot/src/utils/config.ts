@@ -16,7 +16,7 @@ const EnvSchema = z.object({
   N8N_BASE_URL: z.string().url().optional(),
 
   GEMINI_API_KEY: z.string().min(10),
-  GEMINI_MODEL: z.string().default('gemini-1.5-pro-latest'),
+  GEMINI_MODEL: z.string().default('gemini-3.5-flash-lite'),
 
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
   MAX_MESSAGES: z.coerce.number().int().positive().default(200),

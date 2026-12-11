@@ -1,11 +1,11 @@
 # 🤖 AI Meeting Notes Bot
 
 > An intelligent Discord bot that listens to meeting channels, calls Google
-> Gemini 1.5 Pro via n8n, and posts beautifully formatted meeting notes —
+> Gemini via n8n, and posts beautifully formatted meeting notes —
 > summary, action items, decisions, owners — back into Discord as a threaded
 > embed, while logging everything to Google Sheets.
 
-**Stack:** n8n · Discord.js v14 · Google Gemini 1.5 Pro · Google Sheets · Docker
+**Stack:** n8n · Discord.js v14 · Google Gemini · Google Sheets · Docker
 
 ---
 
@@ -103,7 +103,7 @@
 Webhook Trigger ─▶ Validate Input ─▶ Fetch Discord Messages
       │
       ▼
-Parse Transcript ─▶ Chunk-if-Long ─▶ Call Gemini 1.5 Pro
+Parse Transcript ─▶ Chunk-if-Long ─▶ Call Gemini
       │
       ▼
 Parse Gemini ─▶ Build Embed ─▶ Post Summary ─▶ Create Thread
@@ -132,7 +132,7 @@ Full node-by-node breakdown in [`docs/n8n_workflow_guide.md`](docs/n8n_workflow_
 
 1. **How much data does Gemini see?** Only the cleaned transcript text.
 2. **Does the bot record voice audio?** No — text chat only for v1. Voice transcription is in the roadmap.
-3. **Can I use Gemini Flash instead?** Yes — set `GEMINI_MODEL=gemini-1.5-flash-latest`.
+3. **Which Gemini model does it use?** `gemini-3.5-flash-lite` by default (free tier, no billing). Set `GEMINI_MODEL` to use another current model. Google retired the Gemini 1.5 models in 2025.
 4. **Is Redis required?** No — included only for future deduplication.
 5. **How do I change the prompt?** Edit `gemini/prompts/meeting_summary.txt` and update the Call Gemini node.
 6. **Can it post to Slack/Notion?** Roadmap — see `roadmap/`.
