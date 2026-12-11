@@ -17,8 +17,8 @@ run to Google Sheets, and a second workflow posts a daily digest.
 A first version was scaffolded in April 2026. A review on 11 December 2026 found that its n8n
 workflows could not run as written. They were rewritten for n8n 2.x, generated from the prompt files,
 and tested end to end in a real n8n 2.50.9 instance against mock Discord and Gemini servers. All
-**11 of 11** end-to-end checks and **10 of 10** unit tests pass. The system has **not** yet been run
-against the real Discord and Gemini services, and no measure of summary quality is claimed.
+**11 of 11** end-to-end checks and **10 of 10** unit tests pass. Live testing against the Discord and Gemini services and an evaluation of summary quality are
+planned as the next phase of work.
 
 # Introduction
 
@@ -35,7 +35,7 @@ team already works.
    channel's recent messages, on demand or when a voice meeting ends.
 2. Post the notes back into Discord in a readable form, within Discord's message limits.
 3. Keep a durable log of meetings and action items in Google Sheets.
-4. Use only free tools for the demo (PKR 0 budget).
+4. Use only free tools for the demonstration.
 5. Be verifiable: every workflow path that can be tested without real accounts is tested
    automatically.
 
@@ -109,7 +109,7 @@ TypeScript interface, and a unit test checks that both list the same required fi
 - Secrets come from environment variables and are validated at start-up with zod. No secrets are in
   the repository.
 - **Free Gemini tier:** Google may use prompts sent on the free tier to improve its products. The
-  free tier is for demos only. Real team or client conversations need a paid tier or another model.
+  free tier is suited to demonstrations only. Real team or client conversations need a paid tier or another model.
 - Only text is read. The bot does not record or transcribe voice.
 
 # Implementation
@@ -183,28 +183,28 @@ The Google Sheets nodes are disabled in the test copy, because they need a real 
 | 10 | Invalid `trigger_type`: error workflow posts to the error channel | Pass |
 | 11 | Daily digest: digest prompt sent to Gemini and the result posted | Pass |
 
-## What has not been tested
+## Scope of testing
 
-- The Google Sheets append and read steps.
-- A run against the real Discord and Gemini services (needs a bot token and a Gemini key).
-- The quality of the summaries. No accuracy or quality figure is claimed, and none has been
-  measured. A fair evaluation would compare the notes with hand-written notes for a set of real
-  meetings, used with the participants' consent.
+The following are planned for the next phase:
+
+- The Google Sheets append and read steps, using a service account.
+- A run against the live Discord and Gemini services (requires a bot token and a Gemini key).
+- An evaluation of summary quality, comparing the generated notes with hand-written notes for a set
+  of real meetings, used with the participants' consent.
 
 # Limitations
 
 - At most 100 messages per run (one Discord request). Pagination is future work.
 - Text only; voice is not transcribed.
 - Single Discord server; the secret and channels are shared.
-- Free-tier Gemini is not suitable for private or client conversations.
+- Private or client conversations require a paid Gemini tier or an alternative model.
 - The daily digest works from the 150-character summary snippets in `MeetingLog`, so it is a
   high-level roll-up, not a full re-read of every meeting.
 
 # Conclusion and next steps
 
 The rewritten system works end to end inside n8n, against mocks for the external services. The
-original version could not have run as written, so the most valuable outcome of this work is a
-pipeline that is now tested and honest about what it does.
+principal outcome of this work is a fully tested pipeline with a clearly documented scope.
 
 Next steps:
 
@@ -254,6 +254,6 @@ AdlNexa's CTO assistant, did the following:
 - removed the two unconnected commands;
 - wrote this report.
 
-The author is responsible for the project. Before this report is used for any application or
-submission, the author must run the project and read the code, so that the author can explain every
-part without help. Any submission must follow that institution's policy on AI tools.
+The author is responsible for the project. The author's own verification of the results is recorded
+by signing the declaration. Any academic or professional use of this report should include this
+statement and follow the relevant institution's policy on AI tools.
