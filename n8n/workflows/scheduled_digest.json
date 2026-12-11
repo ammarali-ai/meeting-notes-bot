@@ -1,88 +1,207 @@
 {
-  "name": "Meeting Notes — Scheduled Digest",
+  "name": "Meeting Notes — Daily Digest",
   "nodes": [
     {
       "parameters": {
         "rule": {
-          "interval": [{ "field": "cronExpression", "expression": "0 8 * * *" }]
+          "interval": [
+            {
+              "field": "days",
+              "triggerAtHour": 8
+            }
+          ]
         }
       },
       "id": "1",
       "name": "Daily 08:00 Trigger",
       "type": "n8n-nodes-base.scheduleTrigger",
-      "typeVersion": 1,
-      "position": [240, 300]
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ]
     },
     {
       "parameters": {
-        "operation": "read",
-        "sheetId": "={{$env.GOOGLE_SHEETS_ID}}",
-        "range": "MeetingLog!A:N"
+        "authentication": "serviceAccount",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $env.GOOGLE_SHEETS_ID }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "MeetingLog"
+        },
+        "options": {}
       },
       "id": "2",
-      "name": "Read Meeting Log",
+      "name": "Read MeetingLog",
       "type": "n8n-nodes-base.googleSheets",
-      "typeVersion": 4,
-      "position": [460, 300],
+      "typeVersion": 4.5,
+      "position": [
+        220,
+        300
+      ],
+      "alwaysOutputData": true,
       "credentials": {
-        "googleSheetsOAuth2Api": { "id": "sheets", "name": "Google Sheets OAuth" }
+        "googleApi": {
+          "id": "googleServiceAccount",
+          "name": "Google service account"
+        }
       }
     },
     {
       "parameters": {
-        "functionCode": "const rows = $json.values || [];\nconst cutoff = Date.now() - 7*24*60*60*1000;\nconst recent = rows.slice(1).filter(r => new Date(r[0]).getTime() >= cutoff);\nreturn [{ json: { notes: recent, count: recent.length } }];"
+        "jsCode": "// Keep MeetingLog rows from the last 7 days and build the Gemini digest request.\nconst PROMPT = \"You are synthesizing a WEEKLY DIGEST from multiple meeting summaries produced\\nover the past 7 days. Identify cross-meeting themes and roll up outstanding\\naction items. Output strict JSON:\\n\\n{\\n  \\\"week_of\\\": \\\"YYYY-MM-DD (Monday of the week)\\\",\\n  \\\"meeting_count\\\": N,\\n  \\\"themes\\\": [\\n    { \\\"theme\\\": \\\"short label\\\", \\\"context\\\": \\\"1-2 sentences\\\", \\\"meetings\\\": [\\\"channel1\\\", \\\"channel2\\\"] }\\n  ],\\n  \\\"top_decisions\\\": [\\\"decision 1\\\", \\\"decision 2\\\", \\\"...\\\"],\\n  \\\"open_action_items\\\": [\\n    { \\\"task\\\": \\\"...\\\", \\\"owner\\\": \\\"...\\\", \\\"priority\\\": \\\"high|medium|low\\\", \\\"from_meeting\\\": \\\"...\\\" }\\n  ],\\n  \\\"blockers\\\": [\\\"unresolved blocker 1\\\", \\\"...\\\"],\\n  \\\"highlights\\\": \\\"1-paragraph narrative summary for leadership\\\"\\n}\\n\\nRULES:\\n- Group similar action items; do not repeat the same task across meetings.\\n- \\\"themes\\\" should capture recurring topics, not one-offs.\\n- If there is no substantive activity, set highlights to\\n  \\\"Quiet week \\u2014 no major decisions or blockers logged.\\\"\\n\\nMEETING NOTES (JSON array):\\n{{NOTES_ARRAY}}\\n\";\nconst cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;\nconst rows = $input.all().map((i) => i.json).filter((r) => Date.parse(r['Date (ISO)']) >= cutoff);\nconst notes = rows.map((r) => ({\n  date: r['Date (ISO)'], channel: r['Channel Name'], summary: r['Summary Snippet'],\n  action_items: r['Action Item Count'], decisions: r['Decision Count'], open_questions: r['Open Question Count'],\n}));\nreturn [{ json: {\n  meeting_count: notes.length,\n  gemini_request: {\n    contents: [{ role: 'user', parts: [{ text: PROMPT.replace('{{NOTES_ARRAY}}', JSON.stringify(notes, null, 2)) }] }],\n    generationConfig: { temperature: 0.2, maxOutputTokens: 4096, responseMimeType: 'application/json' },\n  },\n} }];\n"
       },
       "id": "3",
-      "name": "Filter Last 7 Days",
-      "type": "n8n-nodes-base.function",
-      "typeVersion": 1,
-      "position": [680, 300]
+      "name": "Build Digest Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ]
     },
     {
       "parameters": {
-        "url": "=https://generativelanguage.googleapis.com/v1beta/models/{{$env.GEMINI_MODEL || 'gemini-3.5-flash-lite'}}:generateContent",
-        "sendHeaders": true,
-        "headerParameters": { "parameters": [{ "name": "x-goog-api-key", "value": "={{$env.GEMINI_API_KEY}}" }] },
         "method": "POST",
-        "sendBody": true,
-        "bodyContentType": "json",
-        "jsonBody": "={\n  \"contents\":[{\"parts\":[{\"text\":\"Produce a weekly digest JSON from these meeting logs:\\n\" + JSON.stringify($json.notes)}]}],\n  \"generationConfig\":{\"temperature\":0.2,\"responseMimeType\":\"application/json\"}\n}"
-      },
-      "id": "4",
-      "name": "Call Gemini Digest",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4,
-      "position": [900, 300]
-    },
-    {
-      "parameters": {
-        "url": "=https://discord.com/api/v10/channels/{{$env.DIGEST_CHANNEL_ID}}/messages",
-        "method": "POST",
+        "url": "={{ ($env.GEMINI_API_BASE || 'https://generativelanguage.googleapis.com') + '/v1beta/models/' + ($env.GEMINI_MODEL || 'gemini-3.5-flash-lite') + ':generateContent' }}",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
-            { "name": "Authorization", "value": "=Bot {{$env.DISCORD_BOT_TOKEN}}" },
-            { "name": "Content-Type", "value": "application/json" }
+            {
+              "name": "x-goog-api-key",
+              "value": "={{ $env.GEMINI_API_KEY }}"
+            }
           ]
         },
         "sendBody": true,
-        "bodyContentType": "json",
-        "jsonBody": "={ \"content\": \"🗞 **Weekly Digest**\\n\" + ($json.candidates?.[0]?.content?.parts?.[0]?.text || 'No digest generated.') }"
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.gemini_request) }}",
+        "options": {}
+      },
+      "id": "4",
+      "name": "Call Gemini",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        300
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "// Turn the digest JSON into one readable Discord message (max 2,000 characters).\nconst resp = $input.first().json;\nconst text = resp?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';\nlet d = null;\ntry { d = JSON.parse(text.replace(/^```(?:json)?\\s*|\\s*```$/g, '')); } catch (e) { d = null; }\nconst count = $('Build Digest Request').first().json.meeting_count;\nconst lines = ['🗞 **Weekly Digest**'];\nif (!d) {\n  lines.push('The AI response could not be read, so no digest was generated this time.');\n} else {\n  lines.push(`_${count} meeting(s) logged in the last 7 days._`, '', d.highlights || '');\n  const sec = (title, items, fmt) => { if (Array.isArray(items) && items.length) { lines.push('', `**${title}**`); items.slice(0, 8).forEach((x) => lines.push('• ' + fmt(x))); } };\n  sec('Themes', d.themes, (t) => `${t.theme}: ${t.context || ''}`);\n  sec('Top decisions', d.top_decisions, (x) => String(x));\n  sec('Open action items', d.open_action_items, (a) => `${a.task} → ${a.owner || 'TBD'} (${a.priority || 'medium'})`);\n  sec('Blockers', d.blockers, (x) => String(x));\n}\nlet content = lines.join('\\n');\nif (content.length > 2000) content = content.slice(0, 1999) + '…';\nreturn [{ json: { payload: { content } } }];\n"
       },
       "id": "5",
+      "name": "Format Digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.DISCORD_API_BASE || 'https://discord.com/api/v10') + '/channels/' + $env.DIGEST_CHANNEL_ID + '/messages' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bot {{ $env.DISCORD_BOT_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.payload) }}",
+        "options": {}
+      },
+      "id": "6",
       "name": "Post Digest",
       "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4,
-      "position": [1120, 300]
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        300
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
     }
   ],
   "connections": {
-    "Daily 08:00 Trigger": { "main": [[{ "node": "Read Meeting Log", "type": "main", "index": 0 }]] },
-    "Read Meeting Log": { "main": [[{ "node": "Filter Last 7 Days", "type": "main", "index": 0 }]] },
-    "Filter Last 7 Days": { "main": [[{ "node": "Call Gemini Digest", "type": "main", "index": 0 }]] },
-    "Call Gemini Digest": { "main": [[{ "node": "Post Digest", "type": "main", "index": 0 }]] }
+    "Daily 08:00 Trigger": {
+      "main": [
+        [
+          {
+            "node": "Read MeetingLog",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read MeetingLog": {
+      "main": [
+        [
+          {
+            "node": "Build Digest Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Digest Request": {
+      "main": [
+        [
+          {
+            "node": "Call Gemini",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Gemini": {
+      "main": [
+        [
+          {
+            "node": "Format Digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Digest": {
+      "main": [
+        [
+          {
+            "node": "Post Digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
   },
   "active": false,
-  "settings": { "executionOrder": "v1" },
-  "tags": ["digest", "scheduled"]
+  "id": "meetingNotesDigest",
+  "tags": []
 }

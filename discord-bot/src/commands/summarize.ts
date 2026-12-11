@@ -17,9 +17,9 @@ export const data = new SlashCommandBuilder()
   .addIntegerOption((o) =>
     o
       .setName('limit')
-      .setDescription('Max messages to include (default 200)')
+      .setDescription('Max messages to include (default and maximum 100)')
       .setMinValue(10)
-      .setMaxValue(500)
+      .setMaxValue(100)
       .setRequired(false),
   )
   .setDefaultMemberPermissions(PermissionFlagsBits.SendMessages);
@@ -38,6 +38,7 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
   try {
     await sendToN8n({
       channel_id: channel.id,
+      channel_name: channel.name,
       guild_id: interaction.guildId ?? '',
       trigger_type: 'slash_command',
       user_id: interaction.user.id,

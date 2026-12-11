@@ -50,6 +50,7 @@ export async function execute(oldState: VoiceState, newState: VoiceState): Promi
       try {
         await sendToN8n({
           channel_id: channel.id,
+          channel_name: channel.name,
           guild_id: channel.guild.id,
           trigger_type: 'vc_end',
           user_id: 'system',

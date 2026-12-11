@@ -23,14 +23,13 @@ The AI Meeting Notes Bot converts Discord chat transcripts into structured
 meeting notes using Google Gemini, orchestrated through self-hosted
 n8n. It supports manual (slash command) and automatic (voice-channel end)
 triggers, posts formatted embeds back to Discord, and archives everything
-to Google Sheets. Optional daily digest workflow and `/ask` Q&A provide a
-longer-lived knowledge layer.
+to Google Sheets. A daily digest workflow rolls up the last 7 days.
 
 ## Tech stack
 
 | Layer | Tool | Version |
 |-------|------|---------|
-| Orchestration | n8n | v1.x (Docker) |
+| Orchestration | n8n | 2.x (tested with 2.50.9, Docker) |
 | Bot runtime | Node.js + TypeScript | 20 / 5 |
 | Discord client | discord.js | 14.15 |
 | HTTP client | axios | 1.7 |
@@ -38,7 +37,6 @@ longer-lived knowledge layer.
 | Logging | winston | 3.13 |
 | LLM | Gemini | `gemini-3.5-flash-lite` |
 | Archive | Google Sheets | via n8n node |
-| Cache (optional) | Redis | 7-alpine |
 | Container | Docker + Compose | 24+ / 2.20+ |
 
 ## Repository layout
@@ -50,12 +48,12 @@ meeting-notes-bot/
 ├── SKILLS.md                 Capabilities catalog
 ├── README.md                 Quickstart
 ├── .env.example              Full environment variable reference
-├── docker-compose.yml        3-service stack (n8n, bot, redis)
+├── docker-compose.yml        2-service stack (n8n, bot)
 ├── project.json              Machine-readable project manifest
 │
 ├── n8n/
 │   ├── workflows/
-│   │   ├── meeting_notes_main.json   13-node main pipeline
+│   │   ├── meeting_notes_main.json   17-node main pipeline (generated)
 │   │   ├── scheduled_digest.json     Daily 08:00 roll-up
 │   │   └── error_handler.json        Error trigger → Discord alert
 │   ├── credentials/credentials_template.json
@@ -67,7 +65,7 @@ meeting-notes-bot/
 │   ├── Dockerfile             multi-stage build
 │   └── src/
 │       ├── index.ts           Bot bootstrap + intents
-│       ├── commands/          summarize, digest, ask, status, help
+│       ├── commands/          summarize, status, help
 │       ├── events/            ready, interactionCreate, voiceStateUpdate
 │       ├── services/          messageCollector, transcriptParser,
 │       │                      embedBuilder, webhookSender
@@ -148,11 +146,11 @@ independently. The main workflow inlines a compact version of
 {
   channel_id: string;     // Discord snowflake
   guild_id: string;
-  trigger_type: "slash_command" | "vc_end" | "scheduled";
+  channel_name?: string; // shown in the notes title
+  trigger_type: "slash_command" | "vc_end";
   user_id: string;
   timestamp: string;      // ISO-8601
-  limit?: number;         // Max messages to summarize
-  question?: string;      // For /ask or /digest
+  limit?: number;         // Max messages to summarize (capped at 100)
 }
 ```
 
@@ -166,7 +164,7 @@ See `gemini/schemas/meeting_output_schema.json`. Mirrored as
 See [`docs/architecture.md`](docs/architecture.md) for the full diagram.
 
 Summary: **Discord → bot → n8n webhook → Discord API (fetch) → transcript
-cleaner → Gemini → Discord post + thread + Sheets append → confirmation.**
+cleaner → Gemini → Discord post + thread + Sheets append.**
 
 ## Operations
 
@@ -185,14 +183,13 @@ cleaner → Gemini → Discord post + thread + Sheets append → confirmation.**
 |---------|-------|------------|
 | Discord REST | 50 req/s | `withBackoff` wrapper, 1→32 s exponential |
 | Discord interactions | 3 s response window | `deferReply()` immediately |
-| Gemini free tier | 60 rpm | n8n HTTP node retry 3× @ 5 s |
-| Gemini paid tier | 1000 rpm | — |
-| Sheets API | 300 rpm read / 300 rpm write | One append per meeting — well under |
+| Gemini | Free-tier limits vary by model; see Google's rate-limit page | n8n HTTP node retry 3× @ 5 s |
+| Sheets API | Per-project quota | One MeetingLog append + one ActionItems append per meeting |
 
 Failure recovery:
 
 - n8n **Error Workflow** posts to `DISCORD_ERROR_CHANNEL_ID` with workflow + node name.
-- Parse Gemini node has a JSON-parse fallback that emits a "manual review" placeholder rather than crashing.
+- The Parse Notes node has a JSON-parse fallback that emits a "manual review" placeholder rather than crashing.
 - Discord interactions fail soft with an ephemeral error message.
 
 ## Testing checklist
@@ -201,11 +198,11 @@ Failure recovery:
 2. `/bot-status` reports all three services green.
 3. `/summarize` in a channel with ≥10 real messages produces a summary + thread.
 4. `/summarize limit:50` respects the limit parameter.
-5. `/digest period:this-week` posts a roll-up message.
-6. `/ask question:"What did we decide last week?"` returns a grounded answer.
+5. The daily digest posts a roll-up to `DIGEST_CHANNEL_ID` at 08:00.
+6. A channel with only bot messages gets a short "nothing to summarise" notice.
 7. Joining + leaving a VC that lasts < 10 minutes does NOT trigger notes.
 8. A VC that lasts > 10 minutes and empties auto-triggers after 60 s.
-9. Passing an invalid `X-Bot-Secret` to the webhook returns 401 from n8n.
+9. Passing an invalid `X-Bot-Secret` to the webhook returns 403 from n8n (checked by the e2e test).
 10. Killing the n8n container and running `/summarize` produces a clean
     user-visible error message, not a crash.
 
@@ -220,3 +217,5 @@ Placeholder files under `roadmap/`:
 - Smart reminders (daily DM for due action items)
 - Analytics dashboard (Next.js)
 - Semantic search over meeting notes (Pinecone / pgvector)
+- `/ask` (questions over past notes) and on-demand `/digest`: removed from v1 on 11 Dec 2026
+  because they were never wired to a workflow; planned for a later version

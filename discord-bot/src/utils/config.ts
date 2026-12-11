@@ -19,7 +19,7 @@ const EnvSchema = z.object({
   GEMINI_MODEL: z.string().default('gemini-3.5-flash-lite'),
 
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
-  MAX_MESSAGES: z.coerce.number().int().positive().default(200),
+  MAX_MESSAGES: z.coerce.number().int().positive().max(100).default(100),
   VC_IDLE_TIMEOUT_SECONDS: z.coerce.number().int().positive().default(60),
   MIN_MEETING_DURATION: z.coerce.number().int().positive().default(10),
   NODE_ENV: z.enum(['development', 'production', 'test']).default('production'),

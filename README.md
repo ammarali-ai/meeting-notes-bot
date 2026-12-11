@@ -1,150 +1,123 @@
-# 🤖 AI Meeting Notes Bot
+# AI Meeting Notes Bot
 
-> An intelligent Discord bot that listens to meeting channels, calls Google
-> Gemini via n8n, and posts beautifully formatted meeting notes —
-> summary, action items, decisions, owners — back into Discord as a threaded
-> embed, while logging everything to Google Sheets.
+A Discord bot that turns a channel's recent chat into structured meeting notes. You type
+`/summarize`, or a voice meeting ends. n8n fetches the messages, asks Google Gemini for a summary,
+action items, decisions and open questions, and posts the result back to Discord as an embed and
+a thread. Every run is logged to Google Sheets, and a daily digest rolls up the last 7 days.
 
-**Stack:** n8n · Discord.js v14 · Google Gemini · Google Sheets · Docker
+**Stack:** Discord.js 14 (TypeScript) · n8n 2.x · Google Gemini (free tier) · Google Sheets · Docker
 
----
+## Project status (11 December 2026)
 
-## ✨ Features
+| Item | Status |
+|---|---|
+| Bot unit tests | **10 of 10 pass** (`npm test`) |
+| n8n workflows, end-to-end in a real n8n 2.50.9 with mock Discord and Gemini | **11 of 11 checks pass** (`n8n/e2e/run_e2e.mjs`) |
+| Google Sheets logging | Not covered by the automated tests (needs a real Google account) |
+| Run against real Discord and Gemini | **Not yet done.** Needs a bot token and a free Gemini key |
+| Measured summary quality | None claimed; not measured |
 
-- `/summarize` — generate notes from any channel's recent messages
-- `/digest` — roll up meetings across today / this week / last week
-- `/ask` — natural-language Q&A over the last 7 days of meetings
-- `/bot-status` — health probes for Discord, n8n, Gemini
-- **Auto-trigger:** summarizes when everyone leaves a VC lasting > 10 min
-- Archives every run to a Google Sheet (MeetingLog + ActionItems)
-- Daily 08:00 weekly-digest workflow with cross-meeting themes
+**What changed on 11 December 2026:** the original n8n workflows (April 2026) could not run as
+written. Their JSON bodies were ignored by n8n, they used the retired Function node, the "chunk
+if long" step did not split anything, and the retry setting was in the wrong place. All three
+workflows were rewritten, generated from the prompt files, and tested end to end. `/ask` and
+on-demand `/digest` were removed, because they were never connected to a workflow. The scheduled
+daily digest remains. Full write-up: [docs/PROJECT_REPORT.md](docs/PROJECT_REPORT.md).
 
----
+## Features
 
-## 📋 Prerequisites
+- `/summarize [channel] [limit]`: notes from up to the last 100 messages (Discord's limit per request)
+- **Voice auto-trigger:** when the last person leaves a voice channel after a meeting of 10+ minutes,
+  notes are generated from that channel's text chat (60-second grace period)
+- Summary embed in the channel, plus the full notes in a thread (split into Discord-sized parts)
+- Google Sheets archive: `MeetingLog` (one row per run) and `ActionItems` (one row per action item)
+- Daily digest at 08:00 (n8n server time) to a digest channel
+- `/bot-status` health check (Discord, n8n, Gemini) and `/help`
+- Error workflow: any n8n failure is posted to an error channel
 
-| Tool | Version |
-|------|---------|
-| Docker + Docker Compose | 24+ |
-| Node.js (dev) | 20+ |
-| A Discord application + bot | — |
-| Google Gemini API key | From [Google AI Studio](https://aistudio.google.com/) |
-| Google service account or OAuth | For Sheets access |
+The bot only reads **text** messages. It does not record or transcribe voice.
 
----
+## How it works
 
-## 🚀 Setup (step by step)
+```
+Discord ──/summarize──▶ Bot ──POST /webhook/meeting-notes (X-Bot-Secret)──▶ n8n
+                                                                            │
+   Validate → Fetch messages (Discord API) → Build transcript → Has messages? ─no─▶ post notice
+                                                                            │yes
+   Call Gemini (key in header, JSON output) → Parse + check schema → Post embed
+   → Create thread → Post full notes → Log MeetingLog → Log ActionItems
+```
 
-1. **Clone the repo**
+Node-by-node details: [docs/n8n_workflow_guide.md](docs/n8n_workflow_guide.md).
+
+## Setup (step by step)
+
+You need Docker, a Discord application, a free Gemini API key and a Google service account.
+
+1. **Get the code**
    ```bash
-   git clone <your-remote>/meeting-notes-bot.git
+   git clone https://github.com/ammarali-ai/meeting-notes-bot.git
    cd meeting-notes-bot
+   copy .env.example .env      # Windows (cp on macOS/Linux), then fill in the values
    ```
+2. **Discord:** at https://discord.com/developers/applications create an application. On the Bot tab,
+   reset the token (`DISCORD_BOT_TOKEN`) and turn on **Message Content Intent**. Copy the Application
+   ID (`DISCORD_CLIENT_ID`) and your server ID (`DISCORD_GUILD_ID`). Create two channels for errors and
+   the digest and copy their IDs.
+3. **Gemini:** at https://aistudio.google.com/ get an API key (`GEMINI_API_KEY`). The free tier is fine
+   for a demo, but Google may use free-tier prompts to improve its products, so don't send private or
+   client conversations through it.
+4. **Google Sheet:** create a sheet and copy its ID into `GOOGLE_SHEETS_ID`. In Extensions → Apps Script,
+   paste `sheets/setup_script.js` and run `setupSheets` (it creates `MeetingLog` and `ActionItems`).
+   Share the sheet with your service account's email.
+5. **Start:** `docker compose up -d`. n8n opens at http://localhost:5678; create the owner account on
+   first visit.
+6. **n8n:** import the three files in `n8n/workflows/`, create the two credentials (Header Auth
+   `Bot secret header` and Google service account), and publish all three workflows. Steps:
+   [docs/n8n_workflow_guide.md](docs/n8n_workflow_guide.md#setup-in-n8n).
+7. **Invite the bot** with the OAuth2 URL generator (scopes `bot`, `applications.commands`;
+   permissions Send Messages, Embed Links, Read Message History, Create Public Threads,
+   Send Messages in Threads).
+8. **Test:** type `/summarize` in a channel with a few messages. The notes should appear within
+   seconds.
 
-2. **Create a Discord application**
-   - https://discord.com/developers/applications → New Application
-   - Bot tab → Reset Token → copy into `DISCORD_BOT_TOKEN`
-   - OAuth2 → copy Application ID into `DISCORD_CLIENT_ID`
+## Tests
 
-3. **Enable intents**
-   On the Bot tab, enable **MESSAGE CONTENT INTENT** and **SERVER MEMBERS**;
-   voice-state events are included in the default Guilds intent.
-
-4. **Get a Gemini API key**
-   https://aistudio.google.com/ → **Get API Key** → paste into `GEMINI_API_KEY`.
-
-5. **Create the Google Sheet**
-   - New Sheet → copy Sheet ID from URL into `GOOGLE_SHEETS_ID`.
-   - `Extensions → Apps Script` → paste `sheets/setup_script.js` → run `setupSheets`.
-   - Share the sheet with your service account email.
-
-6. **Configure environment**
-   ```bash
-   cp .env.example .env
-   # Fill in every value
-   ```
-
-7. **Start the stack**
-   ```bash
-   docker-compose up -d
-   ```
-   n8n UI: http://localhost:5678 (basic auth admin / $N8N_ADMIN_PASSWORD)
-
-8. **Import n8n workflows**
-   In the n8n UI, import the three files under `n8n/workflows/`, wire the
-   error handler via `Settings → Error Workflow`, and activate all three.
-
-9. **Invite the bot to your server**
-   Use the OAuth2 URL generator. Scopes: `bot`, `applications.commands`.
-   Permissions: `Send Messages`, `Embed Links`, `Read Message History`,
-   `Create Public Threads`, `Send Messages in Threads`, `Connect` (for VC).
-
-10. **Test**
-    Type `/summarize` in any channel with recent messages. A summary embed
-    plus a threaded full markdown note should appear within ~10 seconds.
-
----
-
-## 🎮 Slash command reference
-
-| Command | Options | Description |
-|---------|---------|-------------|
-| `/summarize` | `[channel]` `[limit]` | Generate notes for the current or chosen channel. |
-| `/digest` | `period: today\|this-week\|last-week` | Cross-meeting digest. |
-| `/ask` | `question` | Ask about the last 7 days of meetings. |
-| `/bot-status` | — | Health check for Discord, n8n, Gemini. |
-| `/help` | — | Show this table inside Discord. |
-
----
-
-## 🗺 n8n workflow map (Main)
-
-```
-Webhook Trigger ─▶ Validate Input ─▶ Fetch Discord Messages
-      │
-      ▼
-Parse Transcript ─▶ Chunk-if-Long ─▶ Call Gemini
-      │
-      ▼
-Parse Gemini ─▶ Build Embed ─▶ Post Summary ─▶ Create Thread
-      │
-      ▼
-Post Full Notes ─▶ Log to Google Sheets ─▶ ✅ Confirmation
+```bash
+cd discord-bot && npm install && npm test     # 10 unit tests, no keys needed
+npm run lint                                  # TypeScript strict type check
 ```
 
-Full node-by-node breakdown in [`docs/n8n_workflow_guide.md`](docs/n8n_workflow_guide.md).
+End-to-end (imports the real workflows into a throwaway n8n with mock Discord and Gemini):
 
----
+```bash
+npm i n8n@2.50.9                              # in any folder; needs Node 24+
+N8N_BIN=/path/to/node_modules/.bin/n8n node n8n/e2e/run_e2e.mjs
+```
 
-## 🆘 Troubleshooting
+## Troubleshooting
 
 | Problem | Fix |
-|---------|-----|
-| `Invalid environment configuration` on boot | A `.env` value is missing — check zod error block in logs. |
-| Slash commands don't appear | Ensure `DISCORD_GUILD_ID` is set (guild commands register instantly; global takes up to 1 h). |
-| n8n webhook 401 | `X-Bot-Secret` header doesn't match `N8N_WEBHOOK_SECRET`. |
-| Gemini returns 429 | You hit free-tier limits (60 rpm); workflow will retry 3× with 5 s backoff. |
-| Sheets append fails | Service account email not shared on the sheet. |
+|---|---|
+| `Invalid environment configuration` on boot | A `.env` value is missing; the log lists which one. |
+| Slash commands don't appear | Set `DISCORD_GUILD_ID` (guild commands appear at once; global ones can take up to an hour). |
+| Webhook returns 403 | `X-Bot-Secret` doesn't match the `Bot secret header` credential in n8n. |
+| Webhook returns 404 | The Main workflow isn't published. |
+| Workflow error mentions `$env` | n8n must run with `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` (set in `docker-compose.yml`). |
+| Gemini returns 429 | Free-tier rate limit; n8n retries 3 times, 5 seconds apart. |
+| Sheets append fails | The sheet isn't shared with the service account's email. |
 
----
+## Use of AI tools
 
-## ❓ FAQ
+The April 2026 scaffold was built with AI coding assistance (see `CLAUDE.md`). On 11 December 2026,
+Claude (acting as AdlNexa's CTO assistant) rewrote the n8n workflows, wrote the generator, the unit
+tests and the end-to-end test, removed the two unconnected commands, and updated these docs.
+The author is responsible for the project and should be able to explain each part.
 
-1. **How much data does Gemini see?** Only the cleaned transcript text.
-2. **Does the bot record voice audio?** No — text chat only for v1. Voice transcription is in the roadmap.
-3. **Which Gemini model does it use?** `gemini-3.5-flash-lite` by default (free tier, no billing). Set `GEMINI_MODEL` to use another current model. Google retired the Gemini 1.5 models in 2025.
-4. **Is Redis required?** No — included only for future deduplication.
-5. **How do I change the prompt?** Edit `gemini/prompts/meeting_summary.txt` and update the Call Gemini node.
-6. **Can it post to Slack/Notion?** Roadmap — see `roadmap/`.
-7. **Per-server config?** Single-tenant today; multi-tenant SaaS in the roadmap.
-8. **How large can a meeting be?** The workflow chunks > 25 000 chars automatically; practical upper bound is ~500 messages.
+## Project layout
 
----
+See [DOCUMENT.md](DOCUMENT.md) for the file-by-file map.
 
-## 📁 Project layout
-
-See [`DOCUMENT.md`](DOCUMENT.md) for the full file-by-file map.
-
-## 📜 License
+## License
 
 MIT.

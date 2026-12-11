@@ -6,228 +6,595 @@
         "httpMethod": "POST",
         "path": "meeting-notes",
         "authentication": "headerAuth",
+        "responseMode": "onReceived",
         "options": {}
       },
       "id": "1",
       "name": "Webhook Trigger",
       "type": "n8n-nodes-base.webhook",
-      "typeVersion": 1,
-      "position": [240, 300],
-      "webhookId": "meeting-notes",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "5b0c2f9e-6d1a-4c55-9a51-3e6f0d1c2a77",
       "credentials": {
-        "httpHeaderAuth": { "id": "bot-secret", "name": "X-Bot-Secret" }
+        "httpHeaderAuth": {
+          "id": "botSecretHeader",
+          "name": "Bot secret header"
+        }
       }
     },
     {
       "parameters": {
-        "functionCode": "const body = $json.body || $json;\nconst required = ['channel_id','guild_id','trigger_type','user_id','timestamp'];\nfor (const k of required) {\n  if (!body[k]) throw new Error('Missing field: ' + k);\n}\nconst valid = ['slash_command','vc_end','scheduled'];\nif (!valid.includes(body.trigger_type)) {\n  throw new Error('Invalid trigger_type');\n}\nif (!/^[a-zA-Z0-9]+$/.test(String(body.channel_id))) {\n  throw new Error('Invalid channel_id');\n}\nreturn [{ json: { ...body, validated: true } }];"
+        "jsCode": "// Validate the bot's webhook payload. Discord returns at most 100 messages per request,\n// so the limit is capped at 100.\nconst raw = $input.first().json;\nconst body = raw.body ?? raw;\nfor (const k of ['channel_id', 'guild_id', 'trigger_type', 'user_id', 'timestamp']) {\n  if (!body[k]) throw new Error('Missing field: ' + k);\n}\nif (!['slash_command', 'vc_end'].includes(body.trigger_type)) {\n  throw new Error('Invalid trigger_type: ' + body.trigger_type);\n}\nfor (const k of ['channel_id', 'guild_id']) {\n  if (!/^[0-9]{5,25}$/.test(String(body[k]))) throw new Error('Invalid ' + k);\n}\nconst limit = Math.min(100, Math.max(1, parseInt(body.limit, 10) || 100));\nreturn [{ json: {\n  channel_id: String(body.channel_id),\n  channel_name: String(body.channel_name || body.channel_id).slice(0, 100),\n  guild_id: String(body.guild_id),\n  trigger_type: body.trigger_type,\n  user_id: String(body.user_id),\n  requested_at: String(body.timestamp),\n  limit,\n} }];\n"
       },
       "id": "2",
       "name": "Validate Input",
-      "type": "n8n-nodes-base.function",
-      "typeVersion": 1,
-      "position": [460, 300]
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ]
     },
     {
       "parameters": {
-        "url": "=https://discord.com/api/v10/channels/{{$json.channel_id}}/messages",
         "method": "GET",
-        "sendQuery": true,
-        "queryParameters": {
-          "parameters": [{ "name": "limit", "value": "100" }]
-        },
+        "url": "={{ ($env.DISCORD_API_BASE || 'https://discord.com/api/v10') + '/channels/' + $json.channel_id + '/messages' }}",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
-            { "name": "Authorization", "value": "=Bot {{$env.DISCORD_BOT_TOKEN}}" }
+            {
+              "name": "Authorization",
+              "value": "=Bot {{ $env.DISCORD_BOT_TOKEN }}"
+            }
           ]
         },
-        "options": { "response": { "response": { "fullResponse": false } } }
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "limit",
+              "value": "={{ $json.limit }}"
+            }
+          ]
+        },
+        "options": {}
       },
       "id": "3",
       "name": "Fetch Discord Messages",
       "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4,
-      "position": [680, 300]
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        300
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "alwaysOutputData": true
     },
     {
       "parameters": {
-        "functionCode": "const raw = $json;\nconst msgs = Array.isArray(raw) ? raw : raw.data || [];\nconst clean = msgs\n  .filter(m => !m.author?.bot && m.type === 0)\n  .map(m => ({\n    speaker: m.author.global_name || m.author.username,\n    content: (m.content || '').trim(),\n    timestamp: new Date(m.timestamp).toISOString(),\n    attachments: (m.attachments || []).map(a => a.url),\n  }))\n  .filter(x => x.content.length > 0)\n  .sort((a,b) => a.timestamp.localeCompare(b.timestamp));\nconst transcript = clean.map(c => {\n  const hhmm = c.timestamp.slice(11,16);\n  return `[${hhmm}] ${c.speaker}: ${c.content}`;\n}).join('\\n');\nconst participants = [...new Set(clean.map(c => c.speaker))];\nconst first = clean[0];\nconst last = clean[clean.length-1];\nconst durationMinutes = first && last\n  ? Math.max(1, Math.round((new Date(last.timestamp) - new Date(first.timestamp))/60000))\n  : 0;\nreturn [{ json: {\n  channel_id: $('Validate Input').first().json.channel_id,\n  guild_id: $('Validate Input').first().json.guild_id,\n  trigger_type: $('Validate Input').first().json.trigger_type,\n  transcript,\n  participants,\n  participant_count: participants.length,\n  duration_minutes: durationMinutes,\n  message_count: clean.length,\n} }];"
+        "jsCode": "// Turn Discord messages into a transcript and build the Gemini request.\nconst PROMPT = \"SYSTEM CONTEXT:\\nYou are an expert meeting facilitator and technical writer. You analyze raw\\nDiscord chat transcripts from professional team meetings and produce clean,\\nstructured meeting notes. Be concise but comprehensive. Never invent\\ninformation not present in the transcript.\\n\\nOUTPUT FORMAT (strict JSON matching the provided schema):\\n{\\n  \\\"summary\\\": \\\"2-4 sentence executive summary of the meeting\\\",\\n  \\\"key_topics\\\": [\\\"topic1\\\", \\\"topic2\\\", \\\"topic3\\\"],\\n  \\\"action_items\\\": [\\n    {\\n      \\\"task\\\": \\\"specific task description\\\",\\n      \\\"owner\\\": \\\"Discord username or 'TBD'\\\",\\n      \\\"due_date\\\": \\\"YYYY-MM-DD or 'No date mentioned'\\\",\\n      \\\"priority\\\": \\\"high|medium|low\\\"\\n    }\\n  ],\\n  \\\"decisions\\\": [\\n    {\\n      \\\"decision\\\": \\\"what was decided\\\",\\n      \\\"rationale\\\": \\\"brief reason if mentioned\\\",\\n      \\\"decided_by\\\": \\\"username or 'Team'\\\"\\n    }\\n  ],\\n  \\\"open_questions\\\": [\\\"unresolved question 1\\\", \\\"unresolved question 2\\\"],\\n  \\\"next_meeting\\\": \\\"date/time if mentioned or null\\\",\\n  \\\"sentiment\\\": \\\"productive|mixed|tense|unclear\\\",\\n  \\\"participants\\\": [\\\"username1\\\", \\\"username2\\\"],\\n  \\\"duration_estimate\\\": \\\"X minutes\\\"\\n}\\n\\nRULES:\\n- Extract action items ONLY if explicitly assigned (e.g. \\\"John will...\\\").\\n- Mark owner as \\\"TBD\\\" if a task is mentioned but no assignee is named.\\n- Keep the summary professional \\u2014 no chat slang or abbreviations.\\n- Open questions = things discussed but NOT resolved.\\n- If the transcript is off-topic small talk only, return:\\n  summary: \\\"No substantive meeting content detected\\\"\\n  and leave action_items, decisions, and open_questions as empty arrays.\\n- Do NOT include any text outside the JSON object.\\n- Preserve @mentions and code references verbatim inside task descriptions.\\n\\nTRANSCRIPT:\\n{{TRANSCRIPT}}\\n\";\nconst MAX_CHARS = 100000; // keep the most recent text if a channel is very long\nconst meta = $('Validate Input').first().json;\nconst msgs = $input.all().map((i) => i.json).filter((m) => m && m.author && typeof m.content === 'string');\nconst clean = msgs\n  .filter((m) => !m.author.bot && (m.type === 0 || m.type === 19))\n  .map((m) => ({\n    speaker: m.author.global_name || m.author.username,\n    content: m.content.trim(),\n    timestamp: new Date(m.timestamp).toISOString(),\n  }))\n  .filter((x) => x.content.length > 0)\n  .sort((a, b) => a.timestamp.localeCompare(b.timestamp));\nlet transcript = clean.map((c) => `[${c.timestamp.slice(11, 16)}] ${c.speaker}: ${c.content}`).join('\\n');\nconst truncated = transcript.length > MAX_CHARS;\nif (truncated) transcript = transcript.slice(transcript.length - MAX_CHARS);\nconst participants = [...new Set(clean.map((c) => c.speaker))];\nconst first = clean[0];\nconst last = clean[clean.length - 1];\nconst duration_minutes = first && last\n  ? Math.max(1, Math.round((Date.parse(last.timestamp) - Date.parse(first.timestamp)) / 60000))\n  : 0;\nreturn [{ json: {\n  ...meta,\n  participants,\n  participant_count: participants.length,\n  duration_minutes,\n  message_count: clean.length,\n  truncated,\n  gemini_request: {\n    contents: [{ role: 'user', parts: [{ text: PROMPT.replace('{{TRANSCRIPT}}', transcript) }] }],\n    generationConfig: { temperature: 0.2, maxOutputTokens: 4096, responseMimeType: 'application/json' },\n  },\n} }];\n"
       },
       "id": "4",
-      "name": "Parse Transcript",
-      "type": "n8n-nodes-base.function",
-      "typeVersion": 1,
-      "position": [900, 300]
+      "name": "Build Transcript",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        300
+      ]
     },
     {
       "parameters": {
         "conditions": {
-          "number": [
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
             {
-              "value1": "={{$json.transcript.length}}",
-              "operation": "larger",
-              "value2": 25000
+              "id": "has-messages",
+              "leftValue": "={{ $json.message_count }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
             }
-          ]
-        }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
       },
       "id": "5",
-      "name": "Chunk If Long",
+      "name": "Has Messages?",
       "type": "n8n-nodes-base.if",
-      "typeVersion": 1,
-      "position": [1120, 300]
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        300
+      ]
     },
     {
       "parameters": {
-        "url": "=https://generativelanguage.googleapis.com/v1beta/models/{{$env.GEMINI_MODEL || 'gemini-3.5-flash-lite'}}:generateContent",
-        "sendHeaders": true,
-        "headerParameters": { "parameters": [{ "name": "x-goog-api-key", "value": "={{$env.GEMINI_API_KEY}}" }] },
         "method": "POST",
+        "url": "={{ ($env.GEMINI_API_BASE || 'https://generativelanguage.googleapis.com') + '/v1beta/models/' + ($env.GEMINI_MODEL || 'gemini-3.5-flash-lite') + ':generateContent' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-goog-api-key",
+              "value": "={{ $env.GEMINI_API_KEY }}"
+            }
+          ]
+        },
         "sendBody": true,
-        "bodyContentType": "json",
-        "jsonBody": "={\n  \"contents\": [{\"parts\":[{\"text\": \"You are an expert meeting facilitator. Produce structured meeting notes as JSON matching the response schema. Transcript follows.\\n\\n\" + $json.transcript }]}],\n  \"generationConfig\": {\n    \"temperature\": 0.2,\n    \"maxOutputTokens\": 2048,\n    \"responseMimeType\": \"application/json\"\n  },\n  \"safetySettings\": [\n    {\"category\":\"HARM_CATEGORY_HARASSMENT\",\"threshold\":\"BLOCK_NONE\"},\n    {\"category\":\"HARM_CATEGORY_HATE_SPEECH\",\"threshold\":\"BLOCK_NONE\"}\n  ]\n}",
-        "options": {
-          "retry": { "enabled": true, "maxTries": 3, "waitBetweenTries": 5000 }
-        }
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.gemini_request) }}",
+        "options": {}
       },
       "id": "6",
       "name": "Call Gemini",
       "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4,
-      "position": [1340, 260]
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        200
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
     },
     {
       "parameters": {
-        "functionCode": "const resp = $json;\nconst text = resp?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';\nlet parsed;\ntry { parsed = JSON.parse(text); }\ncatch (e) {\n  parsed = {\n    summary: 'AI parsing failed. Manual review needed.',\n    key_topics: [],\n    action_items: [],\n    decisions: [],\n    open_questions: [],\n    sentiment: 'unclear',\n    participants: [],\n    duration_estimate: '0 minutes'\n  };\n}\nconst meta = $('Parse Transcript').first().json;\nreturn [{ json: { meeting_notes: parsed, ...meta, tokens_used: resp?.usageMetadata?.totalTokenCount || 0 } }];"
+        "jsCode": "// Parse Gemini's JSON, enforce the output schema, and build the Discord messages.\nconst meta = $('Build Transcript').first().json;\nconst resp = $input.first().json;\nconst text = resp?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';\nlet parsed = null;\ntry { parsed = JSON.parse(text.replace(/^```(?:json)?\\s*|\\s*```$/g, '')); } catch (e) { parsed = null; }\nconst ok = parsed && typeof parsed === 'object' && typeof parsed.summary === 'string';\nconst arr = (v) => (Array.isArray(v) ? v : []);\nconst str = (v, d = '') => (typeof v === 'string' && v.trim() ? v.trim() : d);\nconst PRIORITIES = ['high', 'medium', 'low'];\nconst SENTIMENTS = ['productive', 'mixed', 'tense', 'unclear'];\nconst notes = {\n  summary: ok ? str(parsed.summary, 'No summary returned.') : 'The AI response could not be read. Please review the channel manually.',\n  key_topics: arr(parsed?.key_topics).map((t) => str(t)).filter(Boolean),\n  action_items: arr(parsed?.action_items).filter((a) => a && str(a.task)).map((a) => ({\n    task: str(a.task),\n    owner: str(a.owner, 'TBD'),\n    due_date: str(a.due_date, 'No date mentioned'),\n    priority: PRIORITIES.includes(a.priority) ? a.priority : 'medium',\n  })),\n  decisions: arr(parsed?.decisions).filter((d) => d && str(d.decision)).map((d) => ({\n    decision: str(d.decision), rationale: str(d.rationale), decided_by: str(d.decided_by),\n  })),\n  open_questions: arr(parsed?.open_questions).map((q) => str(q)).filter(Boolean),\n  next_meeting: str(parsed?.next_meeting) || null,\n  sentiment: SENTIMENTS.includes(parsed?.sentiment) ? parsed.sentiment : 'unclear',\n  participants: meta.participants,\n  duration_estimate: `${meta.duration_minutes} minutes`,\n};\nconst icon = { high: '🔴', medium: '🟡', low: '🟢' };\nconst cut = (s, n) => (s.length <= n ? s : s.slice(0, n - 1) + '…');\nconst actionText = notes.action_items.slice(0, 5)\n  .map((a) => `• ${a.task} → **${a.owner}** · ${icon[a.priority]} ${a.priority} · ${a.due_date}`).join('\\n') || '_None_';\nconst decisionText = notes.decisions.slice(0, 5).map((d) => `• ${d.decision}`).join('\\n') || '_None_';\nconst date = new Date().toISOString().slice(0, 10);\nconst summary_payload = { embeds: [{\n  title: cut(`📋 Meeting Notes — #${meta.channel_name}`, 256),\n  description: cut(notes.summary, 300),\n  color: 0x5865f2,\n  fields: [\n    { name: `🎯 Action Items (${notes.action_items.length})`, value: cut(actionText, 1024) },\n    { name: `✅ Decisions (${notes.decisions.length})`, value: cut(decisionText, 1024) },\n    { name: '👥 Participants', value: `${meta.participant_count} members`, inline: true },\n    { name: '⏱ Duration', value: notes.duration_estimate, inline: true },\n  ],\n  footer: { text: `Generated by Meeting Notes Bot · ${date}` + (meta.truncated ? ' · long channel: latest messages only' : '') },\n  timestamp: new Date().toISOString(),\n}] };\nconst md = [];\nmd.push(`## 📋 Meeting Notes — #${meta.channel_name}`);\nmd.push(`**Date:** ${date} | **Duration:** ${notes.duration_estimate} | **Participants:** ${meta.participant_count}`, '');\nmd.push('### Summary', notes.summary, '');\nif (notes.key_topics.length) { md.push('### Key Topics'); notes.key_topics.forEach((t) => md.push(`- ${t}`)); md.push(''); }\nif (notes.action_items.length) {\n  md.push('### 🎯 Action Items');\n  notes.action_items.forEach((a) => md.push(`- ${a.task} — **${a.owner}** · ${icon[a.priority]} ${a.priority} · due ${a.due_date}`));\n  md.push('');\n}\nif (notes.decisions.length) {\n  md.push('### ✅ Decisions Made');\n  notes.decisions.forEach((d, i) => md.push(`${i + 1}. ${d.decision}${d.rationale ? ` (${d.rationale})` : ''}${d.decided_by ? ` — _${d.decided_by}_` : ''}`));\n  md.push('');\n}\nif (notes.open_questions.length) { md.push('### ❓ Open Questions'); notes.open_questions.forEach((q) => md.push(`- ${q}`)); md.push(''); }\nif (notes.next_meeting) md.push('### 📅 Next Meeting', notes.next_meeting);\n// Discord allows 2,000 characters per message: split on line breaks into parts of up to 1,900.\nconst parts = [];\nlet cur = '';\nfor (const line of md.join('\\n').split('\\n')) {\n  const piece = line.length > 1900 ? line.slice(0, 1899) + '…' : line;\n  if ((cur + '\\n' + piece).length > 1900) { parts.push(cur); cur = piece; } else { cur = cur ? cur + '\\n' + piece : piece; }\n}\nif (cur) parts.push(cur);\nreturn [{ json: {\n  ...meta,\n  gemini_request: undefined,\n  meeting_notes: notes,\n  ai_output_valid: Boolean(ok),\n  tokens_used: resp?.usageMetadata?.totalTokenCount || 0,\n  summary_payload,\n  notes_parts: parts,\n} }];\n"
       },
       "id": "7",
-      "name": "Parse Gemini Response",
-      "type": "n8n-nodes-base.function",
-      "typeVersion": 1,
-      "position": [1560, 260]
+      "name": "Parse Notes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        200
+      ]
     },
     {
       "parameters": {
-        "functionCode": "const n = $json.meeting_notes;\nconst prio = { high: '🔴', medium: '🟡', low: '🟢' };\nconst actionText = (n.action_items||[]).slice(0,5).map(a => `• ${a.task} → **${a.owner}** · ${prio[a.priority]||''} ${a.priority} · ${a.due_date}`).join('\\n') || '_None_';\nconst decText = (n.decisions||[]).slice(0,5).map(d => `• ${d.decision}`).join('\\n') || '_None_';\nconst embed = {\n  embeds: [{\n    title: '📋 Meeting Notes',\n    description: (n.summary||'').slice(0,300),\n    color: 0x5865F2,\n    fields: [\n      { name: `🎯 Action Items (${(n.action_items||[]).length})`, value: actionText.slice(0,1024) },\n      { name: `✅ Decisions (${(n.decisions||[]).length})`, value: decText.slice(0,1024) },\n      { name: '👥 Participants', value: `${$json.participant_count} members`, inline: true },\n      { name: '⏱ Duration', value: `${$json.duration_minutes} minutes`, inline: true }\n    ],\n    footer: { text: 'Generated by Meeting Bot · ' + new Date().toISOString().slice(0,10) },\n    timestamp: new Date().toISOString()\n  }]\n};\nreturn [{ json: { ...$json, embed_payload: embed } }];"
-      },
-      "id": "8",
-      "name": "Build Discord Embed",
-      "type": "n8n-nodes-base.function",
-      "typeVersion": 1,
-      "position": [1780, 260]
-    },
-    {
-      "parameters": {
-        "url": "=https://discord.com/api/v10/channels/{{$json.channel_id}}/messages",
         "method": "POST",
+        "url": "={{ ($env.DISCORD_API_BASE || 'https://discord.com/api/v10') + '/channels/' + $json.channel_id + '/messages' }}",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
-            { "name": "Authorization", "value": "=Bot {{$env.DISCORD_BOT_TOKEN}}" },
-            { "name": "Content-Type", "value": "application/json" }
+            {
+              "name": "Authorization",
+              "value": "=Bot {{ $env.DISCORD_BOT_TOKEN }}"
+            }
           ]
         },
         "sendBody": true,
-        "bodyContentType": "json",
-        "jsonBody": "={{ JSON.stringify($json.embed_payload) }}"
-      },
-      "id": "9",
-      "name": "Post Summary to Discord",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4,
-      "position": [2000, 260]
-    },
-    {
-      "parameters": {
-        "url": "=https://discord.com/api/v10/channels/{{$('Parse Gemini Response').first().json.channel_id}}/messages/{{$json.id}}/threads",
-        "method": "POST",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            { "name": "Authorization", "value": "=Bot {{$env.DISCORD_BOT_TOKEN}}" },
-            { "name": "Content-Type", "value": "application/json" }
-          ]
-        },
-        "sendBody": true,
-        "bodyContentType": "json",
-        "jsonBody": "={\n  \"name\": \"Meeting Notes — \" + new Date().toISOString().slice(0,10),\n  \"auto_archive_duration\": 1440\n}"
-      },
-      "id": "10",
-      "name": "Create Thread",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4,
-      "position": [2220, 260]
-    },
-    {
-      "parameters": {
-        "url": "=https://discord.com/api/v10/channels/{{$json.id}}/messages",
-        "method": "POST",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            { "name": "Authorization", "value": "=Bot {{$env.DISCORD_BOT_TOKEN}}" },
-            { "name": "Content-Type", "value": "application/json" }
-          ]
-        },
-        "sendBody": true,
-        "bodyContentType": "json",
-        "jsonBody": "={ \"content\": \"Full notes below:\\n\\n\" + JSON.stringify($('Parse Gemini Response').first().json.meeting_notes) }"
-      },
-      "id": "11",
-      "name": "Post Full Notes In Thread",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4,
-      "position": [2440, 260]
-    },
-    {
-      "parameters": {
-        "operation": "append",
-        "sheetId": "={{$env.GOOGLE_SHEETS_ID}}",
-        "range": "MeetingLog!A:N",
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.summary_payload) }}",
         "options": {}
       },
+      "id": "8",
+      "name": "Post Summary",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        200
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.DISCORD_API_BASE || 'https://discord.com/api/v10') + '/channels/' + $('Parse Notes').first().json.channel_id + '/messages/' + $json.id + '/threads' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bot {{ $env.DISCORD_BOT_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ name: 'Meeting notes ' + new Date().toISOString().slice(0, 10), auto_archive_duration: 1440 }) }}",
+        "options": {}
+      },
+      "id": "9",
+      "name": "Create Thread",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1760,
+        200
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "const thread = $input.first().json;\nconst parts = $('Parse Notes').first().json.notes_parts;\nreturn parts.map((content) => ({ json: { thread_id: thread.id, content } }));\n"
+      },
+      "id": "10",
+      "name": "Split Notes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1980,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.DISCORD_API_BASE || 'https://discord.com/api/v10') + '/channels/' + $json.thread_id + '/messages' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bot {{ $env.DISCORD_BOT_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ content: $json.content }) }}",
+        "options": {}
+      },
+      "id": "11",
+      "name": "Post Full Notes",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2200,
+        200
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "// One MeetingLog row. Keys must match the sheet headers created by sheets/setup_script.js.\nconst n = $('Parse Notes').first().json;\nconst thread = $('Create Thread').first().json;\nconst threadUrl = `https://discord.com/channels/${n.guild_id}/${thread.id}`;\nreturn [{ json: {\n  'Date (ISO)': n.requested_at,\n  'Channel ID': n.channel_id,\n  'Channel Name': n.channel_name,\n  'Guild ID': n.guild_id,\n  'Trigger Type': n.trigger_type,\n  'Participant Count': n.participant_count,\n  'Duration (mins)': n.duration_minutes,\n  'Summary Snippet': n.meeting_notes.summary.slice(0, 150),\n  'Action Item Count': n.meeting_notes.action_items.length,\n  'Decision Count': n.meeting_notes.decisions.length,\n  'Open Question Count': n.meeting_notes.open_questions.length,\n  'Gemini Tokens Used': n.tokens_used,\n  'Thread URL': threadUrl,\n  'Processed At': new Date().toISOString(),\n} }];\n"
+      },
       "id": "12",
-      "name": "Log to Google Sheets",
+      "name": "Prepare Log Row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2420,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $env.GOOGLE_SHEETS_ID }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "MeetingLog"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "13",
+      "name": "Log to MeetingLog",
       "type": "n8n-nodes-base.googleSheets",
-      "typeVersion": 4,
-      "position": [2660, 260],
+      "typeVersion": 4.5,
+      "position": [
+        2640,
+        200
+      ],
       "credentials": {
-        "googleSheetsOAuth2Api": { "id": "sheets", "name": "Google Sheets OAuth" }
+        "googleApi": {
+          "id": "googleServiceAccount",
+          "name": "Google service account"
+        }
       }
     },
     {
       "parameters": {
-        "functionCode": "return [{ json: { status: 'ok', message: '✅ Meeting notes generated.' } }];"
+        "jsCode": "// One ActionItems row per action item (none: the workflow ends here).\nconst n = $('Parse Notes').first().json;\nconst thread = $('Create Thread').first().json;\nconst threadUrl = `https://discord.com/channels/${n.guild_id}/${thread.id}`;\nreturn n.meeting_notes.action_items.map((a) => ({ json: {\n  'Date': n.requested_at.slice(0, 10),\n  'Channel Name': n.channel_name,\n  'Task': a.task,\n  'Owner': a.owner,\n  'Priority': a.priority,\n  'Due Date': a.due_date,\n  'Status': 'open',\n  'Meeting Thread URL': threadUrl,\n} }));\n"
       },
-      "id": "13",
-      "name": "Confirmation",
-      "type": "n8n-nodes-base.function",
-      "typeVersion": 1,
-      "position": [2880, 260]
+      "id": "14",
+      "name": "Prepare Action Rows",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2860,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $env.GOOGLE_SHEETS_ID }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "ActionItems"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "15",
+      "name": "Log to ActionItems",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        3080,
+        200
+      ],
+      "credentials": {
+        "googleApi": {
+          "id": "googleServiceAccount",
+          "name": "Google service account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const meta = $('Build Transcript').first().json;\nreturn [{ json: { channel_id: meta.channel_id, payload: {\n  content: '📋 No messages to summarise in this channel (bot and system messages are skipped).',\n} } }];\n"
+      },
+      "id": "16",
+      "name": "Nothing To Summarise",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.DISCORD_API_BASE || 'https://discord.com/api/v10') + '/channels/' + $json.channel_id + '/messages' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bot {{ $env.DISCORD_BOT_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.payload) }}",
+        "options": {}
+      },
+      "id": "17",
+      "name": "Post Nothing Message",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        420
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
     }
   ],
   "connections": {
-    "Webhook Trigger": { "main": [[{ "node": "Validate Input", "type": "main", "index": 0 }]] },
-    "Validate Input": { "main": [[{ "node": "Fetch Discord Messages", "type": "main", "index": 0 }]] },
-    "Fetch Discord Messages": { "main": [[{ "node": "Parse Transcript", "type": "main", "index": 0 }]] },
-    "Parse Transcript": { "main": [[{ "node": "Chunk If Long", "type": "main", "index": 0 }]] },
-    "Chunk If Long": {
+    "Webhook Trigger": {
       "main": [
-        [{ "node": "Call Gemini", "type": "main", "index": 0 }],
-        [{ "node": "Call Gemini", "type": "main", "index": 0 }]
+        [
+          {
+            "node": "Validate Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
       ]
     },
-    "Call Gemini": { "main": [[{ "node": "Parse Gemini Response", "type": "main", "index": 0 }]] },
-    "Parse Gemini Response": { "main": [[{ "node": "Build Discord Embed", "type": "main", "index": 0 }]] },
-    "Build Discord Embed": { "main": [[{ "node": "Post Summary to Discord", "type": "main", "index": 0 }]] },
-    "Post Summary to Discord": { "main": [[{ "node": "Create Thread", "type": "main", "index": 0 }]] },
-    "Create Thread": { "main": [[{ "node": "Post Full Notes In Thread", "type": "main", "index": 0 }]] },
-    "Post Full Notes In Thread": { "main": [[{ "node": "Log to Google Sheets", "type": "main", "index": 0 }]] },
-    "Log to Google Sheets": { "main": [[{ "node": "Confirmation", "type": "main", "index": 0 }]] }
+    "Validate Input": {
+      "main": [
+        [
+          {
+            "node": "Fetch Discord Messages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Discord Messages": {
+      "main": [
+        [
+          {
+            "node": "Build Transcript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Transcript": {
+      "main": [
+        [
+          {
+            "node": "Has Messages?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Messages?": {
+      "main": [
+        [
+          {
+            "node": "Call Gemini",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Nothing To Summarise",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Gemini": {
+      "main": [
+        [
+          {
+            "node": "Parse Notes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Notes": {
+      "main": [
+        [
+          {
+            "node": "Post Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post Summary": {
+      "main": [
+        [
+          {
+            "node": "Create Thread",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Thread": {
+      "main": [
+        [
+          {
+            "node": "Split Notes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Notes": {
+      "main": [
+        [
+          {
+            "node": "Post Full Notes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post Full Notes": {
+      "main": [
+        [
+          {
+            "node": "Prepare Log Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Log Row": {
+      "main": [
+        [
+          {
+            "node": "Log to MeetingLog",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log to MeetingLog": {
+      "main": [
+        [
+          {
+            "node": "Prepare Action Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Action Rows": {
+      "main": [
+        [
+          {
+            "node": "Log to ActionItems",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Nothing To Summarise": {
+      "main": [
+        [
+          {
+            "node": "Post Nothing Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "meetingNotesErrors"
   },
   "active": false,
-  "settings": { "executionOrder": "v1" },
-  "versionId": "1",
-  "tags": ["meeting-notes", "discord", "gemini"]
+  "id": "meetingNotesMain",
+  "tags": []
 }

@@ -2,16 +2,16 @@ import axios, { AxiosError } from 'axios';
 import { config } from '../utils/config';
 import { logger } from '../utils/logger';
 
-export type TriggerType = 'slash_command' | 'vc_end' | 'scheduled';
+export type TriggerType = 'slash_command' | 'vc_end';
 
 export interface MeetingWebhookPayload {
   channel_id: string;
+  channel_name?: string;
   guild_id: string;
   trigger_type: TriggerType;
   user_id: string;
   timestamp: string;
   limit?: number;
-  question?: string;
 }
 
 /**

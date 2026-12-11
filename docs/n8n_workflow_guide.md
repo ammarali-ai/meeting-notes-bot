@@ -1,65 +1,72 @@
-# n8n Workflow Guide — Meeting Notes Main
+# n8n Workflow Guide
 
-Node-by-node reference for `n8n/workflows/meeting_notes_main.json`.
+The three workflow files in `n8n/workflows/` are **generated** by `n8n/build_workflows.py`
+from the prompt files in `gemini/prompts/`. Do not edit the JSON by hand: edit the prompt or the
+generator, then run `python n8n/build_workflows.py`. A unit test fails if the JSON is stale.
+
+Tested with **n8n 2.50.9** (Node 24). Node versions used: Webhook 2, Code 2, IF 2.2,
+HTTP Request 4.2, Google Sheets 4.5, Schedule Trigger 1.2, Error Trigger 1.
+
+## Meeting Notes — Main (`meeting_notes_main.json`)
 
 | # | Node | Type | Role |
 |---|------|------|------|
-| 1 | Webhook Trigger | webhook | Entry point, header-auth on `X-Bot-Secret` |
-| 2 | Validate Input | function | Enforces required fields + trigger_type enum |
-| 3 | Fetch Discord Messages | httpRequest | Paginated GET of channel history |
-| 4 | Parse Transcript | function | Filters bots, formats `[HH:MM] Speaker: text` |
-| 5 | Chunk If Long | if | Splits transcripts > 25 000 chars |
-| 6 | Call Gemini | httpRequest | `generateContent` with JSON response schema |
-| 7 | Parse Gemini Response | function | JSON.parse with safe fallback |
-| 8 | Build Discord Embed | function | Produces embed payload |
-| 9 | Post Summary to Discord | httpRequest | POST message to channel |
-| 10 | Create Thread | httpRequest | Start thread under the summary message |
-| 11 | Post Full Notes In Thread | httpRequest | Full markdown body |
-| 12 | Log to Google Sheets | googleSheets | Append to MeetingLog |
-| 13 | Confirmation | function | Returns `{status:'ok'}` to webhook caller |
+| 1 | Webhook Trigger | Webhook | `POST /webhook/meeting-notes`, header auth on `X-Bot-Secret`, replies 200 at once |
+| 2 | Validate Input | Code | Required fields, `trigger_type` is `slash_command` or `vc_end`, numeric IDs, limit capped at 100 |
+| 3 | Fetch Discord Messages | HTTP Request | `GET /channels/{id}/messages?limit=…` (Discord returns at most 100), retry 3× / 5 s |
+| 4 | Build Transcript | Code | Drops bot and system messages, sorts by time, `[HH:MM] Speaker: text`, keeps the last 100,000 characters, builds the Gemini request from `meeting_summary.txt` |
+| 5 | Has Messages? | IF | No human messages → node 16 |
+| 6 | Call Gemini | HTTP Request | `generateContent`, key in the `x-goog-api-key` header, JSON response, retry 3× / 5 s |
+| 7 | Parse Notes | Code | Parses the JSON, enforces the output schema (safe defaults), builds the embed and the full notes split into ≤ 1,900-character parts |
+| 8 | Post Summary | HTTP Request | Summary embed in the channel |
+| 9 | Create Thread | HTTP Request | Thread on the summary message |
+| 10 | Split Notes | Code | One item per notes part |
+| 11 | Post Full Notes | HTTP Request | Each part in the thread |
+| 12 | Prepare Log Row | Code | One `MeetingLog` row (keys = sheet headers) |
+| 13 | Log to MeetingLog | Google Sheets | Append (service account) |
+| 14 | Prepare Action Rows | Code | One `ActionItems` row per action item |
+| 15 | Log to ActionItems | Google Sheets | Append (service account) |
+| 16 | Nothing To Summarise | Code | Short notice payload |
+| 17 | Post Nothing Message | HTTP Request | Posts the notice; Gemini is not called |
 
-## Editing the Gemini prompt
+## Meeting Notes — Daily Digest (`scheduled_digest.json`)
 
-The prompt text is concatenated inline in **Node 6 (Call Gemini)**,
-inside the `jsonBody` field. For longer prompts, copy the content of
-`gemini/prompts/meeting_summary.txt` and paste into the node body —
-remember to JSON-escape newlines (`\n`) and quotes.
+Schedule (08:00 server time, `GENERIC_TIMEZONE`) → read `MeetingLog` → keep the last 7 days →
+Gemini with `weekly_digest.txt` → format one message (≤ 2,000 characters) → post to
+`DIGEST_CHANNEL_ID`.
 
-The `responseMimeType: "application/json"` plus the response schema force
-Gemini to return a strict JSON payload matching `gemini/schemas/meeting_output_schema.json`.
+## Meeting Notes — Error Handler (`error_handler.json`)
 
-## Adding a new destination (Notion / Slack / Email)
+Error Trigger → format → post to `DISCORD_ERROR_CHANNEL_ID`. The main workflow's settings already
+name it as the error workflow. In n8n 2.x an error workflow only runs when it is **published**.
 
-After **Node 11 (Post Full Notes In Thread)**, fork the execution to a new
-branch:
+## Setup in n8n
 
-- **Notion:** HTTP Request node → `POST https://api.notion.com/v1/pages`
-  with `Authorization: Bearer {{$env.NOTION_TOKEN}}`. Map the Gemini JSON
-  into Notion properties.
-- **Slack:** Slack node (Chat → Post Message) with channel ID from env.
-- **Email:** Gmail or SMTP node with the markdown body.
+1. Import the three files (Workflows → Import from file).
+2. Create two credentials:
+   - **Header Auth** named `Bot secret header`: Name `X-Bot-Secret`, Value = `N8N_WEBHOOK_SECRET`.
+   - **Google Service Account API** named `Google service account`, and share the spreadsheet
+     with the service account's email.
+3. Open each imported workflow and pick these credentials on the Webhook and Google Sheets nodes
+   (n8n links them by name on import when they exist).
+4. Publish **Main**, **Error Handler** and **Daily Digest**.
 
-All new branches should run in **parallel**, not sequentially, so a
-transient failure in one destination does not block the others.
+Discord and Gemini are called with environment variables (`DISCORD_BOT_TOKEN`, `GEMINI_API_KEY`),
+so n8n must run with `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` (set in `docker-compose.yml`).
 
-## Error workflow wiring
+## Testing
 
-`error_handler.json` listens on an `errorTrigger` node. To attach it:
+`n8n/e2e/run_e2e.mjs` imports the real files into a throwaway n8n, points Discord and Gemini at a
+local mock (`DISCORD_API_BASE`, `GEMINI_API_BASE`), and checks 11 behaviours: auth, message fetch,
+prompt, embed, thread, notes parts, empty channel, error workflow and digest. The Google Sheets nodes
+are disabled in the test copy, so **the Sheets steps are not covered by this test**.
 
-1. Open `Meeting Notes — Main`.
-2. **Settings → Error Workflow → Meeting Notes — Error Handler**.
-3. Repeat for `Scheduled Digest`.
+```bash
+npm i n8n@2.50.9            # in any folder, needs Node 24+
+N8N_BIN=/path/to/node_modules/.bin/n8n node n8n/e2e/run_e2e.mjs
+```
 
-On any node failure, the error workflow posts a formatted alert to the
-channel in `DISCORD_ERROR_CHANNEL_ID`.
+## Adding a destination (Notion, Slack, email)
 
-## Credentials
-
-Created in the n8n UI:
-
-- **HTTP Header Auth — X-Bot-Secret** (value = `N8N_WEBHOOK_SECRET`)
-- **Google Sheets OAuth2** (client id/secret from Google Cloud Console)
-
-Discord and Gemini are called via HTTP Request nodes using env vars, so no
-credential objects are needed for them — just ensure the n8n container has
-`DISCORD_BOT_TOKEN` and `GEMINI_API_KEY` in its environment via `.env`.
+Add the new node after **Prepare Log Row** in `build_workflows.py` (it outputs exactly one item
+per run), regenerate, and add a check to the e2e test.

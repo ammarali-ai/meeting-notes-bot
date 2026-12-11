@@ -7,45 +7,81 @@
       "name": "Error Trigger",
       "type": "n8n-nodes-base.errorTrigger",
       "typeVersion": 1,
-      "position": [240, 300]
+      "position": [
+        0,
+        300
+      ]
     },
     {
       "parameters": {
-        "functionCode": "const err = $json;\nconst msg = {\n  content: `🚨 **n8n workflow error**\\n**Workflow:** ${err.workflow?.name}\\n**Node:** ${err.execution?.lastNodeExecuted}\\n**Error:** ${err.execution?.error?.message}`\n};\nreturn [{ json: msg }];"
+        "jsCode": "const e = $input.first().json;\nlet content = `🚨 **n8n workflow error**\\n**Workflow:** ${e.workflow?.name ?? 'unknown'}\\n` +\n  `**Node:** ${e.execution?.lastNodeExecuted ?? 'unknown'}\\n**Error:** ${e.execution?.error?.message ?? 'unknown'}`;\nif (content.length > 2000) content = content.slice(0, 1999) + '…';\nreturn [{ json: { payload: { content } } }];\n"
       },
       "id": "2",
       "name": "Format Error",
-      "type": "n8n-nodes-base.function",
-      "typeVersion": 1,
-      "position": [460, 300]
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ]
     },
     {
       "parameters": {
-        "url": "=https://discord.com/api/v10/channels/{{$env.DISCORD_ERROR_CHANNEL_ID}}/messages",
         "method": "POST",
+        "url": "={{ ($env.DISCORD_API_BASE || 'https://discord.com/api/v10') + '/channels/' + $env.DISCORD_ERROR_CHANNEL_ID + '/messages' }}",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
-            { "name": "Authorization", "value": "=Bot {{$env.DISCORD_BOT_TOKEN}}" },
-            { "name": "Content-Type", "value": "application/json" }
+            {
+              "name": "Authorization",
+              "value": "=Bot {{ $env.DISCORD_BOT_TOKEN }}"
+            }
           ]
         },
         "sendBody": true,
-        "bodyContentType": "json",
-        "jsonBody": "={{ JSON.stringify($json) }}"
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.payload) }}",
+        "options": {}
       },
       "id": "3",
       "name": "Notify Discord",
       "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4,
-      "position": [680, 300]
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        300
+      ]
     }
   ],
   "connections": {
-    "Error Trigger": { "main": [[{ "node": "Format Error", "type": "main", "index": 0 }]] },
-    "Format Error": { "main": [[{ "node": "Notify Discord", "type": "main", "index": 0 }]] }
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Format Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Error": {
+      "main": [
+        [
+          {
+            "node": "Notify Discord",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
   },
   "active": false,
-  "settings": { "executionOrder": "v1" },
-  "tags": ["error-handler"]
+  "id": "meetingNotesErrors",
+  "tags": []
 }
