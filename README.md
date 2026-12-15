@@ -81,6 +81,28 @@ You need Docker, a Discord application, a free Gemini API key and a Google servi
 8. **Test:** type `/summarize` in a channel with a few messages. The notes should appear within
    seconds.
 
+## Which approach is best, and why
+
+The bot has not been run against real Discord and Gemini yet, so there is **no measured comparison**
+of approaches. These are design decisions, each with its reason:
+
+| Question | Options considered | Chosen | Why |
+|---|---|---|---|
+| Where the AI logic lives | Inside the bot code, or in an n8n workflow | **n8n** | Prompts and steps can be changed in the n8n editor without rebuilding the bot, and every run is visible in n8n's execution log. |
+| LLM | Gemini Flash-Lite (free tier), GPT-4o (paid), a local open model | **Gemini Flash-Lite** | Free, fast and supports JSON output, which keeps the notes in a fixed format. The model name is one setting (`GEMINI_MODEL`). |
+| Input | Voice recording + speech-to-text, or text chat | **Text chat only** | No recording consent issues and no transcription cost. Voice is a possible later step. |
+| Archive | Database, or Google Sheets | **Google Sheets** | Free and readable by non-technical team members. |
+
+What would change the choice: if summaries from Flash-Lite turn out weak in a real test, the next
+model to try is a larger Gemini model, then GPT-4o.
+
+## Requirements
+
+- Docker (for n8n), Node.js 20 or newer (for the bot), a Discord application, a free Gemini API
+  key and a Google service account.
+- Bot packages are pinned in `discord-bot/package.json` and `package-lock.json`
+  (`npm ci` installs the exact versions). This project has no Python code.
+
 ## Tests
 
 ```bash
