@@ -112,6 +112,22 @@ TypeScript interface, and a unit test checks that both list the same required fi
   free tier is suited to demonstrations only. Real team or client conversations need a paid tier or another model.
 - Only text is read. The bot does not record or transcribe voice.
 
+## Choice of approach
+
+The bot has not yet been run against real Discord and Gemini, so these are reasoned design
+decisions rather than measured comparisons.
+
+- **Where the AI logic lives.** Putting the logic inside the bot was considered. It was placed in
+  n8n instead, so prompts and steps can be changed in the n8n editor without rebuilding the bot,
+  and each run appears in n8n's execution log.
+- **Language model.** Gemini Flash-Lite was chosen over paid models (GPT-4o, Claude) because it is
+  free, fast and supports JSON output, which keeps the notes in a fixed format. If real summaries
+  prove weak, the next models to try are a larger Gemini model and then GPT-4o.
+- **Input.** Only text chat is used. Recording and transcribing voice was rejected for now because
+  of consent concerns and transcription cost.
+- **Archive.** Google Sheets was chosen over a database because it is free and easy for
+  non-technical team members to read.
+
 # Implementation
 
 ## Bot
