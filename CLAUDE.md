@@ -11,6 +11,16 @@ into structured AI-generated meeting notes:
 2. **n8n/** — Orchestrates Fetch → Gemini → Post back → Log.
 3. **gemini/** — Prompt templates + JSON schema used by the n8n HTTP node.
 
+## Project status and honesty rules
+
+- As of December 2026: 10 bot unit tests and 11 end-to-end n8n checks (mock Discord and Gemini)
+  pass. The bot has **not yet been run against real Discord and Gemini**, and summary quality has
+  not been measured. Never describe it as "live", "working in production" or "fully tested".
+- Keep the AI-use section in the README and reports, and keep the "not yet run live" line in the
+  status table and abstracts. Polishing must never soften these.
+- Dependencies: Node 20+ packages are pinned in `discord-bot/package.json` / `package-lock.json`;
+  n8n runs from `docker-compose.yml`. There is no Python code, so there is no `requirements.txt`.
+
 ## Ground rules when editing
 
 - **Do not move secrets into code.** Every credential flows through `.env`
